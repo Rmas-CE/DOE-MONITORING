@@ -183,8 +183,8 @@ function calc(){
   const M={};
   const add=(k,lines)=>{const o=M[k]||(M[k]={});for(const m in lines){o[m]=(o[m]||0)+(+lines[m]||0)}};
   for(const t of R)add(`wr|${t.wh}|${t.cat}`,t.lines);
-  // transfer: t.wh gives, t.store holds the receiving warehouse
-  for(const t of X){add(`wo|${t.wh}|${t.cat}`,t.lines);add(`wi|${t.store}|${t.cat}`,t.lines)}
+  // transfer: t.wh gives, t.store holds the receiving warehouse; it moves the actual received qty (wr)
+  for(const t of X){add(`wr|${t.wh}|${t.cat}`,Object.fromEntries(Object.entries(t.lines).map(([m,q])=>[m,-q])));add(`wr|${t.store}|${t.cat}`,t.lines);add(`wo|${t.wh}|${t.cat}`,t.lines);add(`wi|${t.store}|${t.cat}`,t.lines)}
   for(const t of L){add(`wl|${t.wh}|${t.cat}`,t.lines);add(`tl|${t.ts}|${t.cat}`,t.lines)}
   for(const t of P){add(`td|${t.ts}|${t.cat}`,t.lines);add(`wd|${t.wh}|${t.cat}`,t.lines);add(`sd|${t.store}|${t.cat}`,t.lines)}
   C=M;
@@ -205,7 +205,7 @@ function whTotals(w){
   const exp=tot((WH[w].exp||{})[cat]),rcv=tot(g(`wr|${w}|${cat}`)),rel=tot(g(`wl|${w}|${cat}`)),dep=tot(g(`wd|${w}|${cat}`));
   const st=(SWH[w]||[]).filter(s=>s[5][cat]);const done=st.filter(s=>C[`sd|${s[0]}|${cat}`]).length;
   const trf=tot(g(`wi|${w}|${cat}`))-tot(g(`wo|${w}|${cat}`));
-  return {exp,rcv,rel,dep,trf,whOn:rcv+trf-rel,tsOn:rel-dep,stores:st.length,done};
+  return {exp,rcv,rel,dep,trf,whOn:rcv-rel,tsOn:rel-dep,stores:st.length,done};
 }
 function tsStores(id){const st=(STS[id]||[]).filter(s=>s[5][cat]);return {n:st.length,done:st.filter(s=>C[`sd|${s[0]}|${cat}`]).length}}
 // labels a TS needs = sum of the survey (store target) over their stores, per model
@@ -245,7 +245,7 @@ function vOverview(){
   <td class="n">${fmt(t.done)} / ${fmt(t.stores)}<div class="bar"><em style="width:${pct(t.done,t.stores)}%"></em></div></td></tr>`}).join('');
   const wi=Object.fromEntries(D.wh.map((w,i)=>[w.id,i]));
   const tsRows=TSL.map(ts=>{const rel=tot(g(`tl|${ts.id}|${cat}`)),dep=tot(g(`td|${ts.id}|${cat}`)),need=tot(tsNeed(ts.id));return {ts,rel,dep,need,give:toGive(ts.id),on:rel-dep,st:tsStores(ts.id)}}).filter(x=>x.rel||x.dep||x.st.n).sort((a,b)=>(wi[a.ts.wh]??99)-(wi[b.ts.wh]??99)||b.on-a.on||a.ts.name.localeCompare(b.ts.name));
-  $('#v-overview').innerHTML=`${achHTML()}<h2>${cat} labels by warehouse</h2><p class="note">${noAl()?`${cat} has no warehouse allocation yet, so Expected is 0. `:'Expected = DOE label allocation per area warehouse. '}Transferred = labels moved in (+) or out (−) from another warehouse. WH on-hand = received + transferred − released. With TS = released − deployed.</p>
+  $('#v-overview').innerHTML=`${achHTML()}<h2>${cat} labels by warehouse</h2><p class="note">${noAl()?`${cat} has no warehouse allocation yet, so Expected is 0. `:'Expected = DOE label allocation per area warehouse. '}Received = actual labels at the warehouse, including transfers in (+) and out (−); the Transferred column shows how many. WH on-hand = received − released. With TS = released − deployed.</p>
   <div class="scroll"><table><thead><tr><th>Warehouse</th><th class="n">Expected</th><th class="n">Received</th><th class="n">Short</th><th class="n">Transferred</th><th class="n">WH on-hand</th><th class="n">With TS</th><th class="n">Deployed</th><th class="n">Stores done</th></tr></thead><tbody>${rows}</tbody></table></div>
   ${overHTML()}
   <h2 style="margin-top:32px">Latest ${cat} deployments</h2>
@@ -373,7 +373,7 @@ function vWarehouse(){
         <div class="row"><div style="flex:1 1 180px"><label for="relTs">Trade supervisor</label><select id="relTs" required></select></div><div style="flex:1 1 140px"><label for="relD">Date released</label><input type="date" id="relD" value="${today()}" required></div></div>
         ${linesHTML('relL',D.models[cat])}
         <div class="row" style="margin-top:12px"><div style="flex:1 1 100%"><label for="relN">Remarks</label><input id="relN" maxlength="200"></div><button class="btn" id="relB">Save release</button><button type="button" class="btn alt" id="relFill">Fill from ${SVN()}</button></div><p class="note" id="relS" style="margin-top:8px"></p></form>
-      <form id="trfF" class="hide" style="margin-top:14px"><p class="note">Move labels that ${esc(w.area)} already received to another warehouse. ${esc(w.area)} on-hand goes down and the other warehouse goes up by the same quantity. Expected and Received stay as they are.</p>
+      <form id="trfF" class="hide" style="margin-top:14px"><p class="note">Move labels that ${esc(w.area)} already received to another warehouse. ${esc(w.area)} received and on-hand go down, and the other warehouse goes up by the same quantity. Expected stays as it is.</p>
         <div class="row"><div style="flex:1 1 180px"><label for="trfTo">Transfer to</label><select id="trfTo" required><option value="">Select warehouse…</option>${D.wh.filter(x=>x.id!==curWh).map(x=>`<option value="${esc(x.id)}">${esc(x.area)} — ${esc(x.group)}</option>`).join('')}</select></div><div style="flex:1 1 140px"><label for="trfD">Date transferred</label><input type="date" id="trfD" value="${today()}" required></div><div style="flex:1 1 160px"><label for="trfRef">DR / reference no.</label><input id="trfRef" maxlength="60"></div></div>
         ${linesHTML('trfL',D.models[cat])}
         <div class="row" style="margin-top:12px"><div style="flex:1 1 100%"><label for="trfN">Remarks</label><input id="trfN" maxlength="200"></div><button class="btn" id="trfB">Save transfer</button></div></form>
@@ -412,7 +412,7 @@ function vWarehouse(){
   $('#whK').innerHTML=[[t.exp,'Expected'],[t.rcv,'Received'],[Math.max(0,t.exp-t.rcv),'Still due'],[sgn(t.trf),'Transferred'],[t.whOn,'WH on-hand'],[t.tsOn,'With TS'],[t.dep,'Deployed']].map(([v,k])=>`<div><b>${typeof v==='string'?v:fmt(v)}</b><span>${k}</span></div>`).join('');
   const na=noAl(),xi=g(`wi|${curWh}|${cat}`),xo=g(`wo|${curWh}|${cat}`);
   $('#whX').innerHTML=X.filter(x=>x.cat===cat&&(x.wh===curWh||x.store===curWh)).sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,15).map(entHTML).join('')||`<p class="note">No ${cat} transfers for this warehouse.</p>`;
-  $('#whT').innerHTML=D.models[cat].map(m=>{const ex=e[m]||0,rc=r[m]||0,rl=l[m]||0,d=rc-ex,tr=(xi[m]||0)-(xo[m]||0);if(!ex&&!rc&&!rl&&!xi[m]&&!xo[m])return '';return `<tr><td><code>${esc(m)}</code></td><td class="n">${fmt(ex)}</td><td class="n">${fmt(rc)}</td><td class="n ${na?'':d<0?'neg':d>0?'':'pos'}">${na?'–':d===0?'OK':(d>0?'+':'')+fmt(d)}</td><td class="n">${sgn(tr)}</td><td class="n">${fmt(rl)}</td><td class="n">${fmt(rc+tr-rl)}</td></tr>`}).join('')||`<tr><td colspan="7" class="note">No ${cat} labels received yet.</td></tr>`;
+  $('#whT').innerHTML=D.models[cat].map(m=>{const ex=e[m]||0,rc=r[m]||0,rl=l[m]||0,d=rc-ex,tr=(xi[m]||0)-(xo[m]||0);if(!ex&&!rc&&!rl&&!xi[m]&&!xo[m])return '';return `<tr><td><code>${esc(m)}</code></td><td class="n">${fmt(ex)}</td><td class="n">${fmt(rc)}</td><td class="n ${na?'':d<0?'neg':d>0?'':'pos'}">${na?'–':d===0?'OK':(d>0?'+':'')+fmt(d)}</td><td class="n">${sgn(tr)}</td><td class="n">${fmt(rl)}</td><td class="n">${fmt(rc-rl)}</td></tr>`}).join('')||`<tr><td colspan="7" class="note">No ${cat} labels received yet.</td></tr>`;
   const tss=TSL.filter(x=>x.wh===curWh);
   $('#whTS').innerHTML=tss.length?`<table class="stack"><thead><tr><th>TS</th><th class="n">Stores done</th><th class="n">${D.survey?'Survey need':'Need'}</th><th class="n">Received</th><th class="n">Still to give</th><th class="n">Deployed</th><th class="n">On-hand</th></tr></thead><tbody>${tss.map(x=>{const a=tot(g(`tl|${x.id}|${cat}`)),b=tot(g(`td|${x.id}|${cat}`)),s=tsStores(x.id),gv=toGive(x.id);return `<tr><td>${esc(x.name)}</td><td class="n">${fmt(s.done)} / ${fmt(s.n)}</td><td class="n">${fmt(tot(tsNeed(x.id)))}</td><td class="n">${fmt(a)}</td><td class="n ${gv?'neg':'pos'}">${gv?fmt(gv):'OK'}</td><td class="n">${fmt(b)}</td><td class="n">${fmt(a-b)}</td></tr>`}).join('')}</tbody></table>`:'<p class="note">No TS under this warehouse.</p>';
   const sel=$('#relTs'),cur=sel.value;sel.innerHTML=`<option value="">Select TS…</option>`+tss.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');sel.value=tss.some(x=>x.id===cur)?cur:'';
@@ -433,7 +433,7 @@ function paintRel(){
   for(const d of document.querySelectorAll('#relL .ln'))d.classList.toggle('hl',!!(ts&&need[d.querySelector('input').dataset.m]));
   $('#relS').textContent=ts?`${tsName(ts)}: ${SVN()} need ${fmt(tot(need))} · already received ${fmt(tot(r))} · still to give ${fmt(toGive(ts))}`:'';
 }
-function whOn(w=curWh){const r=g(`wr|${w}|${cat}`),l=g(`wl|${w}|${cat}`),i=g(`wi|${w}|${cat}`),x=g(`wo|${w}|${cat}`),o={};for(const m of D.models[cat])o[m]=(r[m]||0)+(i[m]||0)-(x[m]||0)-(l[m]||0);return o}
+function whOn(w=curWh){const r=g(`wr|${w}|${cat}`),l=g(`wl|${w}|${cat}`),o={};for(const m of D.models[cat])o[m]=(r[m]||0)-(l[m]||0);return o}
 
 /* ---------- trade supervisor ---------- */
 let curTs=ls.get('ts',''),tsBuilt='',pickStore='',pendingFiles=[];
