@@ -63,13 +63,14 @@ tr.hot td{background:light-dark(#f3fae6,#16291f)}
 :root[data-theme=dark] .bar em{background:var(--lime)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .bar em{background:var(--lime)}}
 .chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--chip);white-space:nowrap}
-.chip.rcv{background:light-dark(#dbe9ff,#1a2a44)}.chip.rel{background:light-dark(#fff0c2,#3a3015)}.chip.dep{background:var(--chip)}.chip.none{background:light-dark(#ffe1da,#3a1d18)}
+.chip.rcv{background:light-dark(#dbe9ff,#1a2a44)}.chip.rel{background:light-dark(#fff0c2,#3a3015)}.chip.trf{background:light-dark(#eadfff,#2d2347)}.chip.dep{background:var(--chip)}.chip.none{background:light-dark(#ffe1da,#3a1d18)}
 .lines{display:grid;gap:6px;max-height:430px;overflow:auto;padding-right:4px}
 .ln{display:grid;grid-template-columns:minmax(0,1fr) auto 92px;gap:10px;align-items:center;padding:4px 6px;border-radius:6px}
 .ln.hl{background:var(--chip)}
 .ln code{font:500 13px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 .ln small{color:var(--mut);font-size:13px;white-space:nowrap}
 .ln input{text-align:end;padding:8px}
+@media(max-width:600px){.ln{grid-template-columns:minmax(0,1fr) 92px;row-gap:0}.ln small{grid-column:1;grid-row:2;white-space:normal}.ln input{grid-column:2;grid-row:1/span 2}}
 .thumbs{display:flex;flex-wrap:wrap;gap:6px}
 .thumbs img{width:64px;height:64px;object-fit:cover;border-radius:6px;cursor:zoom-in;background:var(--line)}
 .picks{border:1px solid var(--line);border-radius:8px;max-height:240px;overflow:auto;margin-top:6px}
@@ -152,10 +153,10 @@ const pct=(a,b)=>b?Math.round(a/b*100):0;
 const tot=o=>Object.values(o||{}).reduce((a,b)=>a+(+b||0),0);
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const ls={get(k,d){try{return localStorage.getItem('doe.'+k)??d}catch{return d}},set(k,v){try{localStorage.setItem('doe.'+k,v)}catch{}}};
-const TYPES={rcv:'Received at WH',rel:'Released to TS',dep:'Deployed to store'};
+const TYPES={rcv:'Received at WH',rel:'Released to TS',dep:'Deployed to store',trf:'Warehouse transfer'};
 
 let D=null,ST={},WH={},cat=ls.get('cat','REF'),view='overview';
-let R=[],L=[],P=[],TSL=[],BASE_TS=[],C={};
+let R=[],L=[],P=[],X=[],TSL=[],BASE_TS=[],C={};
 const API=(window.DOE_API||'').trim();
 let PW='';try{PW=localStorage.getItem('doe.pw')||''}catch{}
 const api={
@@ -182,6 +183,8 @@ function calc(){
   const M={};
   const add=(k,lines)=>{const o=M[k]||(M[k]={});for(const m in lines){o[m]=(o[m]||0)+(+lines[m]||0)}};
   for(const t of R)add(`wr|${t.wh}|${t.cat}`,t.lines);
+  // transfer: t.wh gives, t.store holds the receiving warehouse
+  for(const t of X){add(`wo|${t.wh}|${t.cat}`,t.lines);add(`wi|${t.store}|${t.cat}`,t.lines)}
   for(const t of L){add(`wl|${t.wh}|${t.cat}`,t.lines);add(`tl|${t.ts}|${t.cat}`,t.lines)}
   for(const t of P){add(`td|${t.ts}|${t.cat}`,t.lines);add(`wd|${t.wh}|${t.cat}`,t.lines);add(`sd|${t.store}|${t.cat}`,t.lines)}
   C=M;
@@ -201,7 +204,8 @@ const grp=s=>/^-?\d+$/.test(s)?'No area':s;
 function whTotals(w){
   const exp=tot((WH[w].exp||{})[cat]),rcv=tot(g(`wr|${w}|${cat}`)),rel=tot(g(`wl|${w}|${cat}`)),dep=tot(g(`wd|${w}|${cat}`));
   const st=(SWH[w]||[]).filter(s=>s[5][cat]);const done=st.filter(s=>C[`sd|${s[0]}|${cat}`]).length;
-  return {exp,rcv,rel,dep,whOn:rcv-rel,tsOn:rel-dep,stores:st.length,done};
+  const trf=tot(g(`wi|${w}|${cat}`))-tot(g(`wo|${w}|${cat}`));
+  return {exp,rcv,rel,dep,trf,whOn:rcv+trf-rel,tsOn:rel-dep,stores:st.length,done};
 }
 function tsStores(id){const st=(STS[id]||[]).filter(s=>s[5][cat]);return {n:st.length,done:st.filter(s=>C[`sd|${s[0]}|${cat}`]).length}}
 // labels a TS needs = sum of the survey (store target) over their stores, per model
@@ -215,6 +219,7 @@ const CATS=()=>['REF','WM','AV','AC'].filter(c=>D.models[c]);
 const svSt=x=>(x||'')[cat==='AV'?1:cat==='AC'?2:0]||'';
 const svAsOf=()=>(D.survey.asOfBy||{})[cat]||D.survey.asOf;
 // true while the category has no warehouse allocation (AV and AC for now)
+const sgn=n=>n>0?'+'+fmt(n):n<0?'−'+fmt(-n):'0';
 const noAl=()=>!D.wh.some(w=>tot((w.exp||{})[cat]));
 const svChip=s=>svSt(s[8])==='P'?' <span class="chip none">Survey pending</span>':svSt(s[8])==='N'?' <span class="chip none">Not carried</span>':'';
 const SWH={},STS={};
@@ -236,12 +241,12 @@ function vOverview(){
   const rows=D.wh.map(w=>{const t=whTotals(w.id);return `<tr><td><b>${esc(w.area)}</b><br><small style="color:var(--mut)">${esc(w.group)} · ${esc(w.contact)}</small></td>
   <td class="n">${fmt(t.exp)}</td><td class="n">${fmt(t.rcv)}<div class="bar"><em style="width:${Math.min(100,pct(t.rcv,t.exp))}%"></em></div></td>
   <td class="n ${t.rcv<t.exp?'neg':t.exp?'pos':''}">${t.rcv<t.exp?'-'+fmt(t.exp-t.rcv):t.exp?'Complete':'–'}</td>
-  <td class="n">${fmt(t.whOn)}</td><td class="n">${fmt(t.tsOn)}</td><td class="n">${fmt(t.dep)}</td>
+  <td class="n">${sgn(t.trf)}</td><td class="n">${fmt(t.whOn)}</td><td class="n">${fmt(t.tsOn)}</td><td class="n">${fmt(t.dep)}</td>
   <td class="n">${fmt(t.done)} / ${fmt(t.stores)}<div class="bar"><em style="width:${pct(t.done,t.stores)}%"></em></div></td></tr>`}).join('');
   const wi=Object.fromEntries(D.wh.map((w,i)=>[w.id,i]));
   const tsRows=TSL.map(ts=>{const rel=tot(g(`tl|${ts.id}|${cat}`)),dep=tot(g(`td|${ts.id}|${cat}`)),need=tot(tsNeed(ts.id));return {ts,rel,dep,need,give:toGive(ts.id),on:rel-dep,st:tsStores(ts.id)}}).filter(x=>x.rel||x.dep||x.st.n).sort((a,b)=>(wi[a.ts.wh]??99)-(wi[b.ts.wh]??99)||b.on-a.on||a.ts.name.localeCompare(b.ts.name));
-  $('#v-overview').innerHTML=`${achHTML()}<h2>${cat} labels by warehouse</h2><p class="note">${noAl()?`${cat} has no warehouse allocation yet, so Expected is 0. `:'Expected = DOE label allocation per area warehouse. '}WH on-hand = received − released. With TS = released − deployed.</p>
-  <div class="scroll"><table><thead><tr><th>Warehouse</th><th class="n">Expected</th><th class="n">Received</th><th class="n">Short</th><th class="n">WH on-hand</th><th class="n">With TS</th><th class="n">Deployed</th><th class="n">Stores done</th></tr></thead><tbody>${rows}</tbody></table></div>
+  $('#v-overview').innerHTML=`${achHTML()}<h2>${cat} labels by warehouse</h2><p class="note">${noAl()?`${cat} has no warehouse allocation yet, so Expected is 0. `:'Expected = DOE label allocation per area warehouse. '}Transferred = labels moved in (+) or out (−) from another warehouse. WH on-hand = received + transferred − released. With TS = released − deployed.</p>
+  <div class="scroll"><table><thead><tr><th>Warehouse</th><th class="n">Expected</th><th class="n">Received</th><th class="n">Short</th><th class="n">Transferred</th><th class="n">WH on-hand</th><th class="n">With TS</th><th class="n">Deployed</th><th class="n">Stores done</th></tr></thead><tbody>${rows}</tbody></table></div>
   ${overHTML()}
   <h2 style="margin-top:32px">Latest ${cat} deployments</h2>
   ${(()=>{const l=P.filter(t=>t.cat===cat).slice().sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,12);return l.length?`<div class="feed">${l.map(t=>`<div class="card">${t.photos&&t.photos[0]?`<img loading="lazy" referrerpolicy="no-referrer" data-ph="${esc(t.photos[0])}" src="${imgUrl(t.photos[0],400)}" alt="Proof photo">`:'<div class="nop">No photo</div>'}<div class="cb"><b>${esc(t.storeName||t.store)}</b><small>${esc(tsName(t.ts))} · ${esc(t.date)}</small><small>${fmt(tot(t.lines))} labels${t.photos&&t.photos.length>1?' · '+t.photos.length+' photos':''}</small></div></div>`).join('')}</div>`:`<p class="note">No ${cat} deployments yet.</p>`})()}
@@ -343,7 +348,7 @@ function setHints(id,fn){for(const h of document.querySelectorAll(`#${id} [data-
 const writeOK=()=>{if(!API){toast('Not connected to the Google Sheet yet (config.js).');return false}return true};
 async function save(col,data){
   const t={...data,type:col,cat,tsName:data.ts?tsName(data.ts):'',by:data.by||(data.ts&&col==='dep'?tsName(data.ts):ls.get('by',''))};
-  try{const j=await api.post({action:'add',tx:t});({rcv:R,rel:L,dep:P})[col].push({...t,id:j.id,at:j.at||new Date().toISOString(),_k:col,_n:R.length+L.length+P.length});changed();afterWrite(j);return true}catch(e){toast('Could not save: '+(e.message||e));return false}
+  try{const j=await api.post({action:'add',tx:t});({rcv:R,rel:L,dep:P,trf:X})[col].push({...t,id:j.id,at:j.at||new Date().toISOString(),_k:col,_n:R.length+L.length+P.length+X.length});changed();afterWrite(j);return true}catch(e){toast('Could not save: '+(e.message||e));return false}
 }
 
 /* ---------- warehouse ---------- */
@@ -356,9 +361,10 @@ function vWarehouse(){
     $('#v-warehouse').innerHTML=`<div class="row"><div style="flex:1 1 260px"><label for="whSel">Warehouse</label><select id="whSel">${D.wh.map(x=>`<option value="${esc(x.id)}"${x.id===curWh?' selected':''}>${esc(x.area)} — ${esc(x.group)}</option>`).join('')}</select></div><div class="adm" style="flex:1 1 200px"><label for="whBy">Encoded by (your name)</label><input id="whBy" maxlength="80" value="${esc(ls.get('by',''))}"></div></div>
     <p class="note">${esc(w.addr)} · receiver ${esc(w.contact)} · ${esc(w.phone)}</p>
     <div class="kpis" id="whK"></div>
-    <div class="grid2"><div><h3>${cat} labels per model</h3><div class="scroll"><table><thead><tr><th>Model</th><th class="n">Expected</th><th class="n">Received</th><th class="n">Short / over</th><th class="n">Released</th><th class="n">On-hand</th></tr></thead><tbody id="whT"></tbody></table></div>
-      <h3 style="margin-top:26px">Trade supervisors under this warehouse</h3><div id="whTS"></div></div>
-    <div><div class="panel vonly"><h3>Viewer mode</h3><p class="note" style="margin:0">Recording receiving and releases to TS needs the admin password. Use <b>Admin login</b> at the top.</p></div><div class="panel adm"><div class="seg" role="group" aria-label="Form" style="background:var(--chip)"><button id="fRcv" aria-pressed="true" style="color:var(--ink)">Record receiving</button><button id="fRel" aria-pressed="false" style="color:var(--ink)">Release to TS</button></div>
+    <div class="grid2"><div><h3>${cat} labels per model</h3><div class="scroll"><table><thead><tr><th>Model</th><th class="n">Expected</th><th class="n">Received</th><th class="n">Short / over</th><th class="n">Transferred</th><th class="n">Released</th><th class="n">On-hand</th></tr></thead><tbody id="whT"></tbody></table></div>
+      <h3 style="margin-top:26px">Trade supervisors under this warehouse</h3><div id="whTS"></div>
+      <h3 style="margin-top:26px">Transfers in and out</h3><div id="whX" class="log"></div></div>
+    <div><div class="panel vonly"><h3>Viewer mode</h3><p class="note" style="margin:0">Recording receiving and releases to TS needs the admin password. Use <b>Admin login</b> at the top.</p></div><div class="panel adm"><div class="seg" role="group" aria-label="Form" style="background:var(--chip);flex-wrap:wrap;border-radius:26px"><button id="fRcv" aria-pressed="true" style="color:var(--ink)">Receive</button><button id="fRel" aria-pressed="false" style="color:var(--ink)">Release to TS</button><button id="fTrf" aria-pressed="false" style="color:var(--ink)">Transfer</button></div>
       <form id="rcvF" style="margin-top:14px"><p class="note">Enter the quantity that arrived per model. ${noAl()?`${cat} has no allocation yet; the hint shows what the stores under this warehouse need in the ${SVN()}.`:'The hint shows what is still due.'}</p>
         <div class="row"><div style="flex:1 1 140px"><label for="rcvD">Date received</label><input type="date" id="rcvD" value="${today()}" required></div><div style="flex:1 1 160px"><label for="rcvRef">DR / reference no.</label><input id="rcvRef" maxlength="60"></div></div>
         ${linesHTML('rcvL',D.models[cat],w.exp[cat]||{})}
@@ -367,11 +373,22 @@ function vWarehouse(){
         <div class="row"><div style="flex:1 1 180px"><label for="relTs">Trade supervisor</label><select id="relTs" required></select></div><div style="flex:1 1 140px"><label for="relD">Date released</label><input type="date" id="relD" value="${today()}" required></div></div>
         ${linesHTML('relL',D.models[cat])}
         <div class="row" style="margin-top:12px"><div style="flex:1 1 100%"><label for="relN">Remarks</label><input id="relN" maxlength="200"></div><button class="btn" id="relB">Save release</button><button type="button" class="btn alt" id="relFill">Fill from ${SVN()}</button></div><p class="note" id="relS" style="margin-top:8px"></p></form>
+      <form id="trfF" class="hide" style="margin-top:14px"><p class="note">Move labels that ${esc(w.area)} already received to another warehouse. ${esc(w.area)} on-hand goes down and the other warehouse goes up by the same quantity. Expected and Received stay as they are.</p>
+        <div class="row"><div style="flex:1 1 180px"><label for="trfTo">Transfer to</label><select id="trfTo" required><option value="">Select warehouse…</option>${D.wh.filter(x=>x.id!==curWh).map(x=>`<option value="${esc(x.id)}">${esc(x.area)} — ${esc(x.group)}</option>`).join('')}</select></div><div style="flex:1 1 140px"><label for="trfD">Date transferred</label><input type="date" id="trfD" value="${today()}" required></div><div style="flex:1 1 160px"><label for="trfRef">DR / reference no.</label><input id="trfRef" maxlength="60"></div></div>
+        ${linesHTML('trfL',D.models[cat])}
+        <div class="row" style="margin-top:12px"><div style="flex:1 1 100%"><label for="trfN">Remarks</label><input id="trfN" maxlength="200"></div><button class="btn" id="trfB">Save transfer</button></div></form>
       <details style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">Add a TS not in the ALL STORE list</summary><form id="tsF" class="row" style="margin-top:10px"><div style="flex:1 1 200px"><label for="tsN">TS name</label><input id="tsN" required maxlength="80"></div><button class="btn alt">Add to ${esc(w.area)}</button></form></details>
     </div></div></div>`;
     $('#whSel').onchange=e=>{curWh=e.target.value;ls.set('wh',curWh);render()};
-    const sw=r=>{$('#fRcv').setAttribute('aria-pressed',r);$('#fRel').setAttribute('aria-pressed',!r);$('#rcvF').classList.toggle('hide',!r);$('#relF').classList.toggle('hide',r);for(const b of ['#fRcv','#fRel'])$(b).style.color=$(b).getAttribute('aria-pressed')==='true'?'var(--g)':'var(--ink)'};
-    $('#fRcv').onclick=()=>sw(true);$('#fRel').onclick=()=>sw(false);sw(true);
+    const sw=k=>{for(const [b,f] of [['#fRcv','#rcvF'],['#fRel','#relF'],['#fTrf','#trfF']]){const o=b===k;$(b).setAttribute('aria-pressed',o);$(f).classList.toggle('hide',!o);$(b).style.color=o?'var(--g)':'var(--ink)'}};
+    for(const b of ['#fRcv','#fRel','#fTrf'])$(b).onclick=()=>sw(b);sw('#fRcv');
+    const trfTop=()=>{paintTrf(); // models with on-hand go to the top
+      const L0=$('#trfL'),on=whOn(),k=d=>{const m=d.querySelector('input').dataset.m;return (d.classList.contains('hl')?0:on[m]>0?1:2)*1e4+D.models[cat].indexOf(m)};
+      L0.append(...[...L0.children].sort((a,b)=>k(a)-k(b)));L0.scrollTop=0};
+    $('#trfTo').onchange=trfTop;$('#fTrf').addEventListener('click',trfTop);
+    $('#trfF').onsubmit=async ev=>{ev.preventDefault();if(!writeOK())return;const to=$('#trfTo').value;if(!to)return toast('Pick the warehouse to transfer to.');const lines=readLines('trfL');if(!tot(lines))return toast('Enter at least one quantity.');
+      const on=whOn(),over=Object.keys(lines).filter(m=>lines[m]>(on[m]||0));if(over.length)return toast('More than warehouse on-hand: '+over.join(', '));
+      const b=$('#trfB');b.disabled=true;if(await save('trf',{wh:curWh,store:to,storeName:'To: '+whName(to),lines,date:$('#trfD').value,ref:$('#trfRef').value.trim(),note:$('#trfN').value.trim()})){toast(`Transferred ${fmt(tot(lines))} labels from ${w.area} to ${whName(to)}`);for(const i of document.querySelectorAll('#trfL input'))i.value='';$('#trfRef').value='';$('#trfN').value=''}b.disabled=false};
     $('#rcvFill').onclick=()=>{const e=w.exp[cat]||{},r=g(`wr|${curWh}|${cat}`);for(const i of document.querySelectorAll('#rcvL input')){const d=(e[i.dataset.m]||0)-(r[i.dataset.m]||0);i.value=d>0?d:''}};
     $('#relFill').onclick=()=>{const ts=$('#relTs').value;if(!ts)return toast('Pick a trade supervisor first.');
       const need=giveLines(ts),on=whOn();let short=0;
@@ -392,15 +409,23 @@ function vWarehouse(){
     $('#whBy').oninput=e=>ls.set('by',e.target.value.trim());
   }
   const w=WH[curWh],e=w.exp[cat]||{},r=g(`wr|${curWh}|${cat}`),l=g(`wl|${curWh}|${cat}`),t=whTotals(curWh);
-  $('#whK').innerHTML=[[t.exp,'Expected'],[t.rcv,'Received'],[Math.max(0,t.exp-t.rcv),'Still due'],[t.whOn,'WH on-hand'],[t.tsOn,'With TS'],[t.dep,'Deployed']].map(([v,k])=>`<div><b>${fmt(v)}</b><span>${k}</span></div>`).join('');
-  const na=noAl();
-  $('#whT').innerHTML=D.models[cat].map(m=>{const ex=e[m]||0,rc=r[m]||0,rl=l[m]||0,d=rc-ex;if(!ex&&!rc&&!rl)return '';return `<tr><td><code>${esc(m)}</code></td><td class="n">${fmt(ex)}</td><td class="n">${fmt(rc)}</td><td class="n ${na?'':d<0?'neg':d>0?'':'pos'}">${na?'–':d===0?'OK':(d>0?'+':'')+fmt(d)}</td><td class="n">${fmt(rl)}</td><td class="n">${fmt(rc-rl)}</td></tr>`}).join('')||`<tr><td colspan="6" class="note">No ${cat} labels received yet.</td></tr>`;
+  $('#whK').innerHTML=[[t.exp,'Expected'],[t.rcv,'Received'],[Math.max(0,t.exp-t.rcv),'Still due'],[sgn(t.trf),'Transferred'],[t.whOn,'WH on-hand'],[t.tsOn,'With TS'],[t.dep,'Deployed']].map(([v,k])=>`<div><b>${typeof v==='string'?v:fmt(v)}</b><span>${k}</span></div>`).join('');
+  const na=noAl(),xi=g(`wi|${curWh}|${cat}`),xo=g(`wo|${curWh}|${cat}`);
+  $('#whX').innerHTML=X.filter(x=>x.cat===cat&&(x.wh===curWh||x.store===curWh)).sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,15).map(entHTML).join('')||`<p class="note">No ${cat} transfers for this warehouse.</p>`;
+  $('#whT').innerHTML=D.models[cat].map(m=>{const ex=e[m]||0,rc=r[m]||0,rl=l[m]||0,d=rc-ex,tr=(xi[m]||0)-(xo[m]||0);if(!ex&&!rc&&!rl&&!xi[m]&&!xo[m])return '';return `<tr><td><code>${esc(m)}</code></td><td class="n">${fmt(ex)}</td><td class="n">${fmt(rc)}</td><td class="n ${na?'':d<0?'neg':d>0?'':'pos'}">${na?'–':d===0?'OK':(d>0?'+':'')+fmt(d)}</td><td class="n">${sgn(tr)}</td><td class="n">${fmt(rl)}</td><td class="n">${fmt(rc+tr-rl)}</td></tr>`}).join('')||`<tr><td colspan="7" class="note">No ${cat} labels received yet.</td></tr>`;
   const tss=TSL.filter(x=>x.wh===curWh);
   $('#whTS').innerHTML=tss.length?`<table class="stack"><thead><tr><th>TS</th><th class="n">Stores done</th><th class="n">${D.survey?'Survey need':'Need'}</th><th class="n">Received</th><th class="n">Still to give</th><th class="n">Deployed</th><th class="n">On-hand</th></tr></thead><tbody>${tss.map(x=>{const a=tot(g(`tl|${x.id}|${cat}`)),b=tot(g(`td|${x.id}|${cat}`)),s=tsStores(x.id),gv=toGive(x.id);return `<tr><td>${esc(x.name)}</td><td class="n">${fmt(s.done)} / ${fmt(s.n)}</td><td class="n">${fmt(tot(tsNeed(x.id)))}</td><td class="n">${fmt(a)}</td><td class="n ${gv?'neg':'pos'}">${gv?fmt(gv):'OK'}</td><td class="n">${fmt(b)}</td><td class="n">${fmt(a-b)}</td></tr>`}).join('')}</tbody></table>`:'<p class="note">No TS under this warehouse.</p>';
   const sel=$('#relTs'),cur=sel.value;sel.innerHTML=`<option value="">Select TS…</option>`+tss.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');sel.value=tss.some(x=>x.id===cur)?cur:'';
   const wn={};if(na)for(const x of tss)for(const [m,q] of Object.entries(tsNeed(x.id)))wn[m]=(wn[m]||0)+q;
   setHints('rcvL',m=>{const d=(e[m]||0)-(r[m]||0);if(na)return wn[m]?`${SVN()} ${fmt(wn[m])}, got ${fmt(r[m]||0)}`:'';return e[m]?(d>0?`due ${fmt(d)}`:'complete'):''});
-  paintRel();
+  paintRel();paintTrf();
+}
+// labels the TS of a warehouse still need and that warehouse does not have
+function whShort(w){const n={},on=whOn(w),o={};for(const t of TSL)if(t.wh===w)for(const [m,q] of Object.entries(giveLines(t.id)))n[m]=(n[m]||0)+q;for(const m in n){const d=n[m]-Math.max(0,on[m]||0);if(d>0)o[m]=d}return o}
+function paintTrf(){
+  const on=whOn(),to=$('#trfTo').value,sh=to?whShort(to):{};
+  setHints('trfL',m=>`on-hand ${fmt(on[m]||0)}`+(sh[m]?` · ${whName(to)} short ${fmt(sh[m])}`:''));
+  for(const d of document.querySelectorAll('#trfL .ln')){const m=d.querySelector('input').dataset.m;d.classList.toggle('hl',!!(sh[m]&&on[m]>0))}
 }
 function paintRel(){
   const on=whOn(),ts=$('#relTs').value,need=ts?tsNeed(ts):{},r=ts?g(`tl|${ts}|${cat}`):{};
@@ -408,7 +433,7 @@ function paintRel(){
   for(const d of document.querySelectorAll('#relL .ln'))d.classList.toggle('hl',!!(ts&&need[d.querySelector('input').dataset.m]));
   $('#relS').textContent=ts?`${tsName(ts)}: ${SVN()} need ${fmt(tot(need))} · already received ${fmt(tot(r))} · still to give ${fmt(toGive(ts))}`:'';
 }
-function whOn(){const r=g(`wr|${curWh}|${cat}`),l=g(`wl|${curWh}|${cat}`),o={};for(const m of D.models[cat])o[m]=(r[m]||0)-(l[m]||0);return o}
+function whOn(w=curWh){const r=g(`wr|${w}|${cat}`),l=g(`wl|${w}|${cat}`),i=g(`wi|${w}|${cat}`),x=g(`wo|${w}|${cat}`),o={};for(const m of D.models[cat])o[m]=(r[m]||0)+(i[m]||0)-(x[m]||0)-(l[m]||0);return o}
 
 /* ---------- trade supervisor ---------- */
 let curTs=ls.get('ts',''),tsBuilt='',pickStore='',pendingFiles=[];
@@ -610,16 +635,16 @@ function storeDlg(code){
 let lgT=ls.get('lgt','all'),lgQ='',lgN=100,lgBuilt=false;
 function entHTML(t){
   const lines=Object.entries(t.lines||{}).map(([m,q])=>`${esc(m)} ×${fmt(q)}`).join(', ');
-  const what=t._k==='rcv'?`${esc(whName(t.wh))} warehouse${t.ref?' · DR '+esc(t.ref):''}`:t._k==='rel'?`${esc(whName(t.wh))} → ${esc(tsName(t.ts))}`:`${esc(tsName(t.ts))} → <b>${esc(t.storeName||t.store)}</b>`;
+  const what=t._k==='rcv'?`${esc(whName(t.wh))} warehouse${t.ref?' · DR '+esc(t.ref):''}`:t._k==='trf'?`${esc(whName(t.wh))} → <b>${esc(whName(t.store))}</b> warehouse${t.ref?' · DR '+esc(t.ref):''}`:t._k==='rel'?`${esc(whName(t.wh))} → ${esc(tsName(t.ts))}`:`${esc(tsName(t.ts))} → <b>${esc(t.storeName||t.store)}</b>`;
   return `<div class="ent"><div><span class="chip ${t._k}">${TYPES[t._k]}</span>${OVER[t.id]?`<br><span class="chip none" title="More than TS on-hand">+${fmt(tot(OVER[t.id]))} over on-hand</span>`:''}<div class="who">${esc(t.date||'')}</div></div>
   <div><div>${what} · <b>${fmt(tot(t.lines))}</b> ${esc(t.cat)}</div><div class="who">${lines}${t.note?' — '+esc(t.note):''}</div>${thumbs(t.photos)}${(t.by||t._k==='dep')?`<div class="who">by ${esc(t.by||tsName(t.ts))}</div>`:''}</div>
   <div>${API?`<button class="lnk adm" data-del="${esc(t._k)}/${esc(t.id)}">Delete</button>`:''}</div></div>`;
 }
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-del]');if(!b)return;const [col,id]=b.dataset.del.split('/');
-  const t=[...R,...L,...P].find(x=>x.id===id&&x._k===col);if(!t)return;
+  const t=[...R,...L,...P,...X].find(x=>x.id===id&&x._k===col);if(!t)return;
   if(!PW)return toast('Admin login needed.');
   if(!await confirmDlg('Delete entry?',`This removes the ${TYPES[col].toLowerCase()} entry of ${tot(t.lines)} labels from the Google Sheet and recomputes all on-hand figures. Photos stay in Drive.`,'Delete'))return;
-  try{const j=await api.post({action:'delete',id});R=R.filter(x=>x.id!==id);L=L.filter(x=>x.id!==id);P=P.filter(x=>x.id!==id);changed();toast('Deleted');afterWrite(j)}catch(err){toast('Could not delete: '+(err.message||err))}});
+  try{const j=await api.post({action:'delete',id});R=R.filter(x=>x.id!==id);L=L.filter(x=>x.id!==id);P=P.filter(x=>x.id!==id);X=X.filter(x=>x.id!==id);changed();toast('Deleted');afterWrite(j)}catch(err){toast('Could not delete: '+(err.message||err))}});
 
 /* ---------- admin login ---------- */
 function setAdmin(pw){PW=pw||'';try{PW?localStorage.setItem('doe.pw',PW):localStorage.removeItem('doe.pw')}catch{}
@@ -633,19 +658,19 @@ $('#adm').onclick=()=>{
     try{const r=await fetch(API,{method:'POST',body:JSON.stringify({action:'login',pw:v})}).then(x=>x.json());if(!r.ok)throw new Error(r.error||'Wrong password');dlg.close();setAdmin(v);toast('Admin mode on')}
     catch(err){$('#lgS').textContent=err.message||String(err);$('#lgB').disabled=false}};
 };
-function allTx(){return [...R,...L,...P].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.at||'').localeCompare(a.at||''))}
+function allTx(){return [...R,...L,...P,...X].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.at||'').localeCompare(a.at||''))}
 function vLogs(){
   if(!lgBuilt){lgBuilt=true;
-    $('#v-logs').innerHTML=`<h2>All transactions</h2><div class="row"><div style="flex:1 1 160px"><label for="lT">Type</label><select id="lT"><option value="all">All types</option><option value="rcv">Received at WH</option><option value="rel">Released to TS</option><option value="dep">Deployed to store</option></select></div>
+    $('#v-logs').innerHTML=`<h2>All transactions</h2><div class="row"><div style="flex:1 1 160px"><label for="lT">Type</label><select id="lT"><option value="all">All types</option><option value="rcv">Received at WH</option><option value="trf">Warehouse transfer</option><option value="rel">Released to TS</option><option value="dep">Deployed to store</option></select></div>
     <div style="flex:2 1 220px"><label for="lQ">Search</label><input id="lQ" placeholder="Store, TS, model, warehouse"></div><button class="btn alt" id="lCsv">Copy as CSV</button></div><div class="log" id="lL"></div><div id="lMore"></div>`;
     $('#lT').value=lgT;$('#lT').onchange=e=>{lgT=e.target.value;ls.set('lgt',lgT);lgN=100;paintLogs()};$('#lQ').oninput=e=>{lgQ=e.target.value;lgN=100;paintLogs()};
     $('#lCsv').onclick=async()=>{const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const rows=[['Type','Category','Date','Warehouse','TS','Store code','Store','Model','Qty','Reference','Remarks','Photos'].join(',')];
-      for(const t of logRows())for(const [m,n] of Object.entries(t.lines||{}))rows.push([TYPES[t._k],t.cat,t.date,whName(t.wh),t.ts?tsName(t.ts):'',t.store||'',t.storeName||'',m,n,t.ref||'',t.note||'',(t.photos||[]).length].map(q).join(','));
+      for(const t of logRows())for(const [m,n] of Object.entries(t.lines||{}))rows.push([TYPES[t._k],t.cat,t.date,whName(t.wh),t.ts?tsName(t.ts):'',t.store||'',t._k==='trf'?'To: '+whName(t.store):t.storeName||'',m,n,t.ref||'',t.note||'',(t.photos||[]).length].map(q).join(','));
       try{await navigator.clipboard.writeText(rows.join('\n'));toast(`Copied ${rows.length-1} lines — paste into Excel`)}catch{toast('Copy was blocked by the browser.')}};
   }
   paintLogs();
 }
-function logRows(){const q=lgQ.trim().toLowerCase();return allTx().filter(t=>t.cat===cat&&(lgT==='all'||t._k===lgT)&&(!q||[whName(t.wh),t.ts?tsName(t.ts):'',t.storeName,t.store,t.ref,t.note,...Object.keys(t.lines||{})].join(' ').toLowerCase().includes(q)))}
+function logRows(){const q=lgQ.trim().toLowerCase();return allTx().filter(t=>t.cat===cat&&(lgT==='all'||t._k===lgT)&&(!q||[whName(t.wh),t._k==='trf'?whName(t.store):'',t.ts?tsName(t.ts):'',t.storeName,t.store,t.ref,t.note,...Object.keys(t.lines||{})].join(' ').toLowerCase().includes(q)))}
 function paintLogs(){const f=logRows();$('#lL').innerHTML=f.slice(0,lgN).map(entHTML).join('')||`<p class="note">No ${cat} transactions yet.</p>`;
   $('#lMore').innerHTML=f.length>lgN?`<button class="btn alt" id="lMoreB" style="margin-top:12px">Show more (${fmt(f.length-lgN)} left)</button>`:'';if(f.length>lgN)$('#lMoreB').onclick=()=>{lgN+=200;paintLogs()}}
 
@@ -663,12 +688,12 @@ const COLS=['id','type','cat','date','wh','ts','store','lines','ref','note','pho
 function apply(j){
   const raw=j.rows?j.rows.map(r=>{const o={};COLS.forEach((k,i)=>o[k]=r[i]);return o}):j.tx;
   const tx=raw.map((t,i)=>({...t,_k:t.type,_n:t._n??i,storeName:t.storeName||(t.store&&ST[t.store]?ST[t.store].name:''),photos:t.photos||[],lines:t.lines||{}}));
-  R=tx.filter(t=>t._k==='rcv');L=tx.filter(t=>t._k==='rel');P=tx.filter(t=>t._k==='dep');
+  R=tx.filter(t=>t._k==='rcv');L=tx.filter(t=>t._k==='rel');P=tx.filter(t=>t._k==='dep');X=tx.filter(t=>t._k==='trf');
   TSL=[...BASE_TS,...j.ts];loaded.ts=loaded.rcv=loaded.rel=loaded.dep=1;changed();
 }
 const CACHE_KEY='doe.cache.'+API;
 function useCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');if(c&&c.tx){apply(c);status('Showing the saved copy — updating from the Google Sheet…');return true}}catch{}return false}
-function keepCache(){try{localStorage.setItem(CACHE_KEY,JSON.stringify({tx:[...R,...L,...P].map(({_k,...t})=>t),ts:TSL.filter(t=>!t.file),ver:lastVer}))}catch{}}
+function keepCache(){try{localStorage.setItem(CACHE_KEY,JSON.stringify({tx:[...R,...L,...P,...X].map(({_k,...t})=>t),ts:TSL.filter(t=>!t.file),ver:lastVer}))}catch{}}
 async function load(){
   if(!API)return;if(loading){pending=true;return}loading=true;
   const timer=setTimeout(()=>status('The Google Sheet is slow to answer — figures may be out of date.'),15000);
