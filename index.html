@@ -301,6 +301,11 @@ function callMsg(c){return `DOE LABEL CALL-OUT (${cat}) - ${c.ts.name}\nAs of ${
   c.stores.map((x,i)=>`${i+1}. ${x.s[1]} - ${linesTxt(x.can)}${x.any?' (partial)':''}`).join('\n')+`\n\nPlease install the labels and submit the photo here: ${FORM_URL}`}
 async function copyTxt(t,msg){try{await navigator.clipboard.writeText(t);toast(msg)}catch{openDlg('Copy this message',`<textarea readonly style="min-height:50vh">${esc(t)}</textarea>`)}}
 
+// dealer used for the ranking: one name per dealer, and stores filed under an area name go to the dealer in their store name
+const DLR_SAME={'DESMARK CORP':'DESMARK','DU EK SAM, INC.':'DU EK SAM','DUEKSAM':'DU EK SAM','K SERVICO TRADE INC.':'K SERVICO','KSERVICO':'K SERVICO','ROBINSONS':'ROBINSONS APPLIANCES','SAVERS':'SAVERS ELECTRONICS','SM':'SM / STAR APPLIANCE','STAR APPLIANCE':'SM / STAR APPLIANCE','IMPERIAL':'VIC IMPERIAL','VIC IMPERIAL CORP.':'VIC IMPERIAL','WESTERN':'WESTERN MARKETING'};
+const DLR_AREA=new Set(['','N/A','CDO OTHERS','CEBU OTHERS','DAVAO OTHERS','GMA 4 OTHERS','DAGUPAN','SOUTH LUZON']);
+const DLR_NAME=[[/^ABENSON/,'ABENSON'],[/^ADDESSA/,'ADDESSA'],[/^ALSONS/,'ALSONS TRADING'],[/^AVID/,'AVID SALES'],[/^BHF/,'BHF'],[/^CONPINCO/,'CONPINCO TRADING'],[/^CSI/,'CSI APPLIANCE'],[/^DES APPL/,'DES APPLIANCE'],[/^DESMARK/,'DESMARK'],[/^DU ?EK ?SAM/,'DU EK SAM'],[/^FIESTA/,'FIESTA APPLIANCE'],[/^IMPERIAL/,'VIC IMPERIAL'],[/^K[- ]?SERVI[CK]O/,'K SERVICO'],[/^LCC/,'LCC'],[/^MAGIC/,'MAGIC APPLIANCE'],[/^PRICEWISE/,'PRICEWISE'],[/^QUALITY/,'QUALITY APPLIANCE PLAZA'],[/^RAINBOW/,'RAINBOW APPLIANCE'],[/^ROBINSON/,'ROBINSONS APPLIANCES'],[/^SM /,'SM / STAR APPLIANCE'],[/^SOLIDMARK/,'SOLIDMARK'],[/^TARLAC MAC/,'TARLAC MAC'],[/^VERTEXT/,'VERTEXT'],[/^VPR/,'VPR MARKETING'],[/^WILKRIS/,'WILKRIS'],[/^WILLY/,'WILLY & SONS']];
+function dealerOf(s){const d=(s[2]||'').trim();if(!DLR_AREA.has(d))return DLR_SAME[d]||d;const n=s[1].trim().toUpperCase(),r=DLR_NAME.find(([x])=>x.test(n));return r?r[1]:'OTHER DEALERS'}
 let acR=ls.get('acr','');const acOpen=new Set();
 function achHTML(){ // short version on the Overview
   const all=covOf(D.stores),co=callOuts(),n=co.reduce((a,c)=>a+c.stores.length,0);
@@ -314,6 +319,9 @@ function vAch(){
   const coAll=callOuts(),co=coAll.filter(c=>!acR||tsReg(c.ts)===acR),nS=co.reduce((a,c)=>a+c.stores.length,0),nL=co.reduce((a,c)=>a+c.ready,0);
   const bar=(a,b)=>`<div class="bar"><em style="width:${rate(a,b)}%"></em></div>`;
   const rk=l=>l.sort((a,b)=>b.got/b.need-a.got/a.need||b.got-a.got||a.name.localeCompare(b.name));
+  const byD={},outD={};for(const s of acR?byR[acR]||[]:D.stores){const d=dealerOf(s);(byD[d]||(byD[d]=[])).push(s)}
+  for(const c of co)for(const x of c.stores){const d=dealerOf(x.s);outD[d]=(outD[d]||0)+1}
+  const dd=Object.entries(byD).map(([name,l])=>({name,...covOf(l),rel:1,out:outD[name]||0})).filter(x=>x.need).sort((a,b)=>b.got/b.need-a.got/a.need||b.got-a.got||b.need-a.need||a.name.localeCompare(b.name));
   const rr=rk(regs.map(r=>({name:r,...covOf(byR[r]||[]),out:coAll.filter(c=>tsReg(c.ts)===r).reduce((a,c)=>a+c.stores.length,0)})).filter(x=>x.need));
   const tt=rk(TSL.filter(t=>!acR||tsReg(t)===acR).map(t=>({name:t.name,t,...covOf(STS[t.id]||[]),rel:tot(g(`tl|${t.id}|${cat}`))})).filter(x=>x.need));
   const champs=tt.filter(x=>x.got>=x.need).length;
@@ -328,6 +336,9 @@ function vAch(){
     <table class="stack"><thead><tr><th>Store</th><th>Labels to install now</th><th>Status</th></tr></thead><tbody>${c.stores.map(x=>`<tr data-sc="${esc(x.s[0])}" style="cursor:pointer"><td><b>${esc(x.s[1])}</b></td><td>${Object.entries(x.can).map(([m,q])=>`<code>${esc(m)}</code> ×${fmt(q)}`).join('<br>')}</td><td>${x.any?'<span class="chip rel">Partial</span>':'<span class="chip none">Not yet</span>'}</td></tr>`).join('')}</tbody></table></details>`).join('')}</div>`:`<p class="note pos">No store to call out${tt.some(x=>x.rel)?'. Every label on hand that a store needs is already deployed.':' yet. No labels have been released to TS.'}</p>`}
   <h2 style="margin-top:32px">Rate by region</h2>
   <table class="stack"><thead><tr><th>Region</th><th class="n">Need</th><th class="n">Deployed</th><th class="n">Rate</th><th class="n">Stores complete</th><th class="n">To call out</th></tr></thead><tbody>${rr.map(x=>`<tr${x.name===acR?' class="hot"':''}><td><b>${esc(x.name)}</b></td><td class="n">${fmt(x.need)}</td><td class="n">${fmt(x.got)}</td><td class="n"><b>${rateTxt(x.got,x.need)}</b>${bar(x.got,x.need)}</td><td class="n">${fmt(x.full)} / ${fmt(x.n)}</td><td class="n ${x.out?'neg':''}">${fmt(x.out)}</td></tr>`).join('')}</tbody></table>
+  <h2 style="margin-top:32px">Dealer ranking${acR?' — '+esc(acR):''}</h2>
+  <p class="note">Achievement rate of each dealer = labels deployed ÷ labels its stores need. Dealers with no ${cat} need in the ${SVN()} are not listed.</p>
+  <table class="stack" id="acD"><thead><tr><th>Rank</th><th>Dealer</th><th class="n">Need</th><th class="n">Deployed</th><th class="n">Rate</th><th class="n">Stores complete</th><th class="n">To call out</th><th>Achievement</th></tr></thead><tbody>${dd.map((x,i)=>{const [k,l]=badge(x);return `<tr><td>${x.got?i+1:'–'}</td><td><b>${esc(x.name)}</b></td><td class="n">${fmt(x.need)}</td><td class="n">${fmt(x.got)}</td><td class="n"><b>${rateTxt(x.got,x.need)}</b>${bar(x.got,x.need)}</td><td class="n">${fmt(x.full)} / ${fmt(x.n)}</td><td class="n ${x.out?'neg':''}">${fmt(x.out)}</td><td><span class="chip ${k}">${l}</span></td></tr>`}).join('')}</tbody></table>
   <h2 style="margin-top:32px">TS ranking${acR?' — '+esc(acR):''}</h2>
   <table class="stack"><thead><tr><th>Rank</th><th>TS</th><th class="n">Need</th><th class="n">Received</th><th class="n">Deployed</th><th class="n">Rate</th><th class="n">Stores complete</th><th>Achievement</th></tr></thead><tbody>${tt.map((x,i)=>{const [k,l]=badge(x);return `<tr><td>${x.got?i+1:'–'}</td><td><b>${esc(x.name)}</b><br><small style="color:var(--mut)">${esc(tsReg(x.t))}</small></td><td class="n">${fmt(x.need)}</td><td class="n">${fmt(x.rel)}</td><td class="n">${fmt(x.got)}</td><td class="n"><b>${rateTxt(x.got,x.need)}</b>${bar(x.got,x.need)}</td><td class="n">${fmt(x.full)} / ${fmt(x.n)}</td><td><span class="chip ${k}">${l}</span></td></tr>`}).join('')}</tbody></table>`;
   $('#acReg').onchange=e=>{acR=e.target.value;ls.set('acr',acR);render()};
