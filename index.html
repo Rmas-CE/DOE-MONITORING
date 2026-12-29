@@ -240,7 +240,7 @@ function paintPipe(){
 
 /* ---------- overview ---------- */
 function vOverview(){
-  const rows=D.wh.map(w=>{const t=whTotals(w.id);return `<tr><td><b>${esc(w.area)}</b><br><small style="color:var(--mut)">${esc(w.group)} · ${esc(w.contact)}</small></td>
+  const rows=D.wh.map(w=>{const t=whTotals(w.id);return `<tr><td><b>${esc(w.area)}</b><br><small style="color:var(--mut)">${esc(w.group)}</small></td>
   <td class="n">${fmt(t.exp)}</td><td class="n">${fmt(t.rcv)}<div class="bar"><em style="width:${Math.min(100,pct(t.rcv,t.exp))}%"></em></div></td>
   <td class="n ${t.rcv<t.exp?'neg':t.exp?'pos':''}">${t.rcv<t.exp?'-'+fmt(t.exp-t.rcv):t.exp?'Complete':'–'}</td>
   <td class="n">${sgn(t.trf)}</td><td class="n">${fmt(t.whOn)}</td><td class="n">${fmt(t.tsOn)}</td><td class="n">${fmt(t.dep)}</td>
@@ -397,7 +397,7 @@ function vWarehouse(){
   if(whBuilt!==key){whBuilt=key;
     const w=WH[curWh];
     $('#v-warehouse').innerHTML=`<div class="row"><div style="flex:1 1 260px"><label for="whSel">Warehouse</label><select id="whSel">${D.wh.map(x=>`<option value="${esc(x.id)}"${x.id===curWh?' selected':''}>${esc(x.area)} — ${esc(x.group)}</option>`).join('')}</select></div><div class="adm" style="flex:1 1 200px"><label for="whBy">Encoded by (your name)</label><input id="whBy" maxlength="80" value="${esc(ls.get('by',''))}"></div></div>
-    <p class="note">${esc(w.addr)} · receiver ${esc(w.contact)} · ${esc(w.phone)}</p>
+    <p class="note">${esc(w.addr)}</p>
     <div class="kpis" id="whK"></div>
     <div class="grid2"><div><h3>${cat} labels per model</h3><div class="scroll"><table><thead><tr><th>Model</th><th class="n">Expected</th><th class="n">Received</th><th class="n">Short / over</th><th class="n">Transferred</th><th class="n">Released</th><th class="n">On-hand</th></tr></thead><tbody id="whT"></tbody></table></div>
       <h3 style="margin-top:26px">Trade supervisors under this warehouse</h3><div id="whTS"></div>
