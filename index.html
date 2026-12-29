@@ -63,7 +63,9 @@ tr.hot td{background:light-dark(#f3fae6,#16291f)}
 :root[data-theme=dark] .bar em{background:var(--lime)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .bar em{background:var(--lime)}}
 .chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:var(--chip);white-space:nowrap}
-.chip.rcv{background:light-dark(#dbe9ff,#1a2a44)}.chip.rel{background:light-dark(#fff0c2,#3a3015)}.chip.trf{background:light-dark(#eadfff,#2d2347)}.chip.dep{background:var(--chip)}.chip.none{background:light-dark(#ffe1da,#3a1d18)}
+.chip.rcv{background:light-dark(#dbe9ff,#1a2a44)}.chip.rel{background:light-dark(#fff0c2,#3a3015)}.chip.trf{background:light-dark(#eadfff,#2d2347)}.chip.dep{background:var(--chip)}.chip.none{background:light-dark(#ffe1da,#3a1d18)}.chip.sm{background:#ffd24a;color:#1c1500}
+tr.smr td{background:light-dark(#fff8df,#2a2410)}
+.smb{border:2px solid #ffd24a;border-radius:12px;padding:16px 18px;margin:0 0 32px}.smg{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px 20px;margin:12px 0}.smg b{display:block;font:700 26px/1.1 "Inter Tight",sans-serif}.smg span{font-size:13px;color:var(--mut)}.smg .bar{margin-top:6px}.smg .on span{color:var(--ink);font-weight:600}
 .lines{display:grid;gap:6px;max-height:430px;overflow:auto;padding-right:4px}
 .ln{display:grid;grid-template-columns:minmax(0,1fr) auto 92px;gap:10px;align-items:center;padding:4px 6px;border-radius:6px}
 .ln.hl{background:var(--chip)}
@@ -267,10 +269,18 @@ document.addEventListener('click',e=>{const r=e.target.closest('#ovT [data-sc]')
 
 /* ---------- achievement & call-out ---------- */
 // coverage of one store: labels deployed, counted only up to what the store needs per model
+// SM is the top priority: an SM store counts as complete once any label of the category is deployed there
+const isSM=s=>dealerOf(s)==='SM / STAR APPLIANCE';
+const smChip=s=>isSM(s)?' <span class="chip sm">★ SM</span>':'';
+const smDone=(s,c=cat)=>tot(g(`sd|${s[0]}|${c}`))>0;
+const smList=(c,l)=>l.filter(s=>isSM(s)&&(s[5][c]||smDone(s,c)));
+function smProg(c,l){const a=smList(c,l);return {n:a.length,done:a.filter(s=>smDone(s,c)).length}}
+// got = counted for the rate, act = labels really deployed (up to the need)
 function storeCov(s){const al=s[5][cat]||{},dn=g(`sd|${s[0]}|${cat}`),miss={};let need=0,got=0;
   for(const m in al){const q=Math.min(al[m],dn[m]||0);need+=al[m];got+=q;if(al[m]>q)miss[m]=al[m]-q}
-  return {need,got,miss,any:tot(dn)>0}}
-function covOf(list){let need=0,got=0,n=0,full=0;for(const s of list){const c=storeCov(s);if(!c.need)continue;n++;need+=c.need;got+=c.got;if(c.got>=c.need)full++}return {need,got,n,full}}
+  const d=tot(dn);if(d>0&&isSM(s))return {need,got:need,act:Math.min(need,d),miss:{},any:true};
+  return {need,got,act:got,miss,any:d>0}}
+function covOf(list){let need=0,got=0,act=0,n=0,full=0;for(const s of list){const c=storeCov(s);if(!c.need)continue;n++;need+=c.need;got+=c.got;act+=c.act;if(c.got>=c.need)full++}return {need,got,act,n,full}}
 // rounded down, so 100% always means really complete
 const rate=(a,b)=>!b?0:a>=b?100:Math.floor(a/b*100);
 const rateTxt=(a,b)=>a>0&&rate(a,b)===0?'&lt;1%':rate(a,b)+'%';
@@ -292,13 +302,13 @@ function callOut(ts){
   // how long the oldest of these labels has been with the TS (first in, first out)
   let since='',ready=0;const rel=L.filter(t=>t.ts===ts.id&&t.cat===cat).sort((a,b)=>dayOf(b).localeCompare(dayOf(a)));
   for(const m in want){ready+=Math.min(want[m],av[m]);let left=av[m];for(const t of rel){const q=+(t.lines||{})[m]||0;if(!q)continue;const d=dayOf(t);if(d&&(!since||d<since))since=d;left-=q;if(left<=0)break}}
-  stores.sort((a,b)=>a.any-b.any||b.n-a.n||a.s[1].localeCompare(b.s[1]));
-  return {ts,stores,ready,want:tot(want),have:Object.fromEntries(Object.keys(want).map(m=>[m,av[m]])),since,days:daysAgo(since),none:stores.filter(x=>!x.any).length};
+  stores.sort((a,b)=>isSM(b.s)-isSM(a.s)||a.any-b.any||b.n-a.n||a.s[1].localeCompare(b.s[1]));
+  return {ts,stores,ready,want:tot(want),have:Object.fromEntries(Object.keys(want).map(m=>[m,av[m]])),since,days:daysAgo(since),none:stores.filter(x=>!x.any).length,sm:stores.filter(x=>isSM(x.s)).length};
 }
-const callOuts=()=>TSL.map(callOut).filter(Boolean).sort((a,b)=>b.days-a.days||b.ready-a.ready||a.ts.name.localeCompare(b.ts.name));
+const callOuts=()=>TSL.map(callOut).filter(Boolean).sort((a,b)=>(b.sm>0)-(a.sm>0)||b.days-a.days||b.ready-a.ready||a.ts.name.localeCompare(b.ts.name));
 const linesTxt=o=>Object.entries(o).map(([m,q])=>`${m} x${q}`).join(', ');
 function callMsg(c){return `DOE LABEL CALL-OUT (${cat}) - ${c.ts.name}\nAs of ${today()}: ${c.ready} label${c.ready===1?'':'s'} on hand ready to deploy, ${c.stores.length} store${c.stores.length===1?'':'s'} not yet compliant${c.since?`. With you since ${c.since}`:''}.\nOn hand: ${linesTxt(c.have)}\n${c.want>c.ready?`Your labels cover ${c.ready} of the ${c.want} these stores need. Install what you have first.\n`:''}\n`+
-  c.stores.map((x,i)=>`${i+1}. ${x.s[1]} - ${linesTxt(x.can)}${x.any?' (partial)':''}`).join('\n')+`\n\nPlease install the labels and submit the photo here: ${FORM_URL}`}
+  c.stores.map((x,i)=>`${i+1}. ${isSM(x.s)?'[PRIORITY - SM] ':''}${x.s[1]} - ${linesTxt(x.can)}${x.any?' (partial)':''}`).join('\n')+`\n\nPlease install the labels and submit the photo here: ${FORM_URL}`}
 async function copyTxt(t,msg){try{await navigator.clipboard.writeText(t);toast(msg)}catch{openDlg('Copy this message',`<textarea readonly style="min-height:50vh">${esc(t)}</textarea>`)}}
 
 // dealer used for the ranking: one name per dealer, and stores filed under an area name go to the dealer in their store name
@@ -307,9 +317,21 @@ const DLR_AREA=new Set(['','N/A','CDO OTHERS','CEBU OTHERS','DAVAO OTHERS','GMA 
 const DLR_NAME=[[/^ABENSON/,'ABENSON'],[/^ADDESSA/,'ADDESSA'],[/^ALSONS/,'ALSONS TRADING'],[/^AVID/,'AVID SALES'],[/^BHF/,'BHF'],[/^CONPINCO/,'CONPINCO TRADING'],[/^CSI/,'CSI APPLIANCE'],[/^DES APPL/,'DES APPLIANCE'],[/^DESMARK/,'DESMARK'],[/^DU ?EK ?SAM/,'DU EK SAM'],[/^FIESTA/,'FIESTA APPLIANCE'],[/^IMPERIAL/,'VIC IMPERIAL'],[/^K[- ]?SERVI[CK]O/,'K SERVICO'],[/^LCC/,'LCC'],[/^MAGIC/,'MAGIC APPLIANCE'],[/^PRICEWISE/,'PRICEWISE'],[/^QUALITY/,'QUALITY APPLIANCE PLAZA'],[/^RAINBOW/,'RAINBOW APPLIANCE'],[/^ROBINSON/,'ROBINSONS APPLIANCES'],[/^SM /,'SM / STAR APPLIANCE'],[/^SOLIDMARK/,'SOLIDMARK'],[/^TARLAC MAC/,'TARLAC MAC'],[/^VERTEXT/,'VERTEXT'],[/^VPR/,'VPR MARKETING'],[/^WILKRIS/,'WILKRIS'],[/^WILLY/,'WILLY & SONS']];
 function dealerOf(s){const d=(s[2]||'').trim();if(!DLR_AREA.has(d))return DLR_SAME[d]||d;const n=s[1].trim().toUpperCase(),r=DLR_NAME.find(([x])=>x.test(n));return r?r[1]:'OTHER DEALERS'}
 let acR=ls.get('acr','');const acOpen=new Set();
+function smBars(l){return `<div class="smg">${CATS().map(c=>{const p=smProg(c,l);return `<div class="${c===cat?'on':''}"><b>${p.n?rateTxt(p.done,p.n):'–'}</b><span>${c} · ${fmt(p.done)} / ${fmt(p.n)} stores</span><div class="bar"><em style="width:${rate(p.done,p.n)}%"></em></div></div>`}).join('')}</div>`}
+function smShort(){return `<div class="smb"><h2><span class="chip sm" style="vertical-align:middle">★ SM</span> Top priority: SM stores</h2><p class="note" style="margin:0">SM stores with a label deployed ÷ SM stores that need labels.</p>${smBars(D.stores)}<a class="btn" href="#achievement" style="text-decoration:none;display:inline-block">See SM stores</a></div>`}
+let smOpen=ls.get('smo','1')==='1',smOpen2=false;
+function smFull(l){
+  const a=smList(cat,l),on={},rows=a.filter(s=>!smDone(s)).map(s=>{const o=s[6]?on[s[6]]||(on[s[6]]=tsOn(s[6])):{},c=storeCov(s);return {s,need:c.need,ready:Object.keys(c.miss).some(m=>(o[m]||0)>0)}})
+    .sort((x,y)=>y.ready-x.ready||y.need-x.need||x.s[1].localeCompare(y.s[1]));
+  const dn=a.filter(s=>smDone(s)).sort((x,y)=>x[1].localeCompare(y[1])),rd=rows.filter(x=>x.ready).length,pend=l.filter(s=>isSM(s)&&!s[5][cat]&&!smDone(s)&&svSt(s[8])==='P').length;
+  const nm=s=>`<b>${esc(s[1])}</b><br><small style="color:var(--mut)">${esc(s[0])}</small>`,ts=s=>`${s[6]?esc(tsName(s[6])):'No TS'}<br><small style="color:var(--mut)">${esc(s[4]?whName(s[4]):grp(s[3]))}</small>`;
+  return `<div class="smb" id="smBox"><h2><span class="chip sm" style="vertical-align:middle">★ SM</span> Top priority: SM stores${acR?' — '+esc(acR):''}</h2><p class="note" style="margin:0">An SM store is complete once any ${cat} label is deployed there. The survey quantity is not used for SM status.${pend?` ${fmt(pend)} more SM store${pend===1?' has':'s have'} a pending ${cat} survey and ${pend===1?'is':'are'} not counted yet.`:''}</p>${smBars(l)}
+  ${a.length?`<div class="kpis"><div><b>${fmt(dn.length)} / ${fmt(a.length)}</b><span>${cat} SM stores complete</span></div><div><b class="${rd?'neg':''}">${fmt(rd)}</b><span>Not yet, TS has the labels</span></div><div><b>${fmt(rows.length-rd)}</b><span>Not yet, TS has no labels</span></div></div>
+  ${rows.length?`<details class="co" id="smNo"${smOpen?' open':''}><summary><b>Not yet: ${fmt(rows.length)} SM store${rows.length===1?'':'s'}</b></summary><table class="stack"><thead><tr><th>Store</th><th>TS / Area</th><th class="n">Labels needed</th><th>Status</th></tr></thead><tbody>${rows.map(x=>`<tr data-sc="${esc(x.s[0])}" style="cursor:pointer"><td>${nm(x.s)}</td><td>${ts(x.s)}</td><td class="n">${fmt(x.need)}</td><td>${x.ready?'<span class="chip rel">TS has labels, deploy now</span>':'<span class="chip none">Waiting for labels</span>'}</td></tr>`).join('')}</tbody></table></details>`:''}
+  ${dn.length?`<details class="co" id="smYes"${smOpen2?' open':''}><summary><b>Complete: ${fmt(dn.length)} SM store${dn.length===1?'':'s'}</b></summary><table class="stack"><thead><tr><th>Store</th><th>TS / Area</th><th class="n">Labels deployed</th><th>Status</th></tr></thead><tbody>${dn.map(s=>`<tr data-sc="${esc(s[0])}" style="cursor:pointer"><td>${nm(s)}</td><td>${ts(s)}</td><td class="n">${fmt(tot(g(`sd|${s[0]}|${cat}`)))}</td><td><span class="chip dep">Complete</span></td></tr>`).join('')}</tbody></table></details>`:''}`:`<p class="note">No SM stores need ${cat} labels here.</p>`}</div>`}
 function achHTML(){ // short version on the Overview
   const all=covOf(D.stores),co=callOuts(),n=co.reduce((a,c)=>a+c.stores.length,0);
-  return `<h2>${cat} deployment achievement</h2><div class="kpis"><div><b>${rateTxt(all.got,all.need)}</b><span>Deployment rate (${fmt(all.got)} of ${fmt(all.need)} labels)</span></div><div><b>${fmt(all.full)} / ${fmt(all.n)}</b><span>Stores complete</span></div><div><b class="${n?'neg':'pos'}">${fmt(n)}</b><span>Stores to call out (TS has the labels)</span></div></div>
+  return `${smShort()}<h2>${cat} deployment achievement</h2><div class="kpis"><div><b>${rateTxt(all.got,all.need)}</b><span>Deployment rate (${fmt(all.act)} of ${fmt(all.need)} labels)</span></div><div><b>${fmt(all.full)} / ${fmt(all.n)}</b><span>Stores complete</span></div><div><b class="${n?'neg':'pos'}">${fmt(n)}</b><span>Stores to call out (TS has the labels)</span></div></div>
   <p style="margin:0 0 32px"><a class="btn" href="#achievement" style="text-decoration:none;display:inline-block">See ranking and call-out list</a></p>`;
 }
 function vAch(){
@@ -321,26 +343,31 @@ function vAch(){
   const rk=l=>l.sort((a,b)=>b.got/b.need-a.got/a.need||b.got-a.got||a.name.localeCompare(b.name));
   const byD={},outD={};for(const s of acR?byR[acR]||[]:D.stores){const d=dealerOf(s);(byD[d]||(byD[d]=[])).push(s)}
   for(const c of co)for(const x of c.stores){const d=dealerOf(x.s);outD[d]=(outD[d]||0)+1}
-  const dd=Object.entries(byD).map(([name,l])=>({name,...covOf(l),rel:1,out:outD[name]||0})).filter(x=>x.need).sort((a,b)=>b.got/b.need-a.got/a.need||b.got-a.got||b.need-a.need||a.name.localeCompare(b.name));
+  const dd=Object.entries(byD).map(([name,l])=>{const c=covOf(l),x={name,...c,q:c.need,rel:1,out:outD[name]||0};if(l.some(isSM)){const p=smProg(cat,l);Object.assign(x,{sm:1,got:p.done,need:p.n,full:p.done,n:p.n,act:l.reduce((a,s)=>a+tot(g(`sd|${s[0]}|${cat}`)),0)})}return x}).filter(x=>x.need).sort((a,b)=>b.got/b.need-a.got/a.need||b.act-a.act||b.q-a.q||a.name.localeCompare(b.name));
+  dd.forEach((x,i)=>x.rk=i+1);dd.sort((a,b)=>(b.sm||0)-(a.sm||0));
   const rr=rk(regs.map(r=>({name:r,...covOf(byR[r]||[]),out:coAll.filter(c=>tsReg(c.ts)===r).reduce((a,c)=>a+c.stores.length,0)})).filter(x=>x.need));
   const tt=rk(TSL.filter(t=>!acR||tsReg(t)===acR).map(t=>({name:t.name,t,...covOf(STS[t.id]||[]),rel:tot(g(`tl|${t.id}|${cat}`))})).filter(x=>x.need));
   const champs=tt.filter(x=>x.got>=x.need).length;
   $('#v-achievement').innerHTML=`<div class="row"><div style="flex:0 1 280px"><label for="acReg">Region</label><select id="acReg"><option value="">All regions</option>${regs.map(r=>`<option value="${esc(r)}"${r===acR?' selected':''}>${esc(r)}</option>`).join('')}</select></div></div>
-  <h2>${cat} deployment achievement</h2><p class="note">Deployment rate = labels deployed ÷ labels the stores need in the ${SVN()}. Extra labels above a store's need do not raise the rate.</p>
-  <div class="kpis"><div><b>${rateTxt(all.got,all.need)}</b><span>Deployment rate (${fmt(all.got)} of ${fmt(all.need)})</span></div><div><b>${fmt(all.full)} / ${fmt(all.n)}</b><span>Stores complete</span></div><div><b>${fmt(champs)} / ${fmt(tt.length)}</b><span>TS at 100%</span></div><div><b class="${nS?'neg':'pos'}">${fmt(nS)}</b><span>Stores to call out</span></div></div>
+  ${smFull(acR?byR[acR]||[]:D.stores)}
+  <h2>${cat} deployment achievement</h2><p class="note">Deployment rate = labels deployed ÷ labels the stores need in the ${SVN()}. Extra labels above a store's need do not raise the rate. A complete SM store counts at 100% of its need, so the rate can be higher than deployed ÷ need.</p>
+  <div class="kpis"><div><b>${rateTxt(all.got,all.need)}</b><span>Deployment rate (${fmt(all.act)} of ${fmt(all.need)})</span></div><div><b>${fmt(all.full)} / ${fmt(all.n)}</b><span>Stores complete</span></div><div><b>${fmt(champs)} / ${fmt(tt.length)}</b><span>TS at 100%</span></div><div><b class="${nS?'neg':'pos'}">${fmt(nS)}</b><span>Stores to call out</span></div></div>
   <h2 style="margin-top:32px">Call-out: TS has the labels, store not yet compliant</h2>
-  <p class="note">These stores still miss a model that their TS has on hand now. Stores whose TS has no matching label are not listed. Longest waiting first.</p>
+  <p class="note">These stores still miss a model that their TS has on hand now. Stores whose TS has no matching label are not listed. TS with SM stores come first, then longest waiting.</p>
   ${co.length?`<p style="margin:0 0 12px"><b>${fmt(nS)}</b> stores under <b>${fmt(co.length)}</b> TS · <b>${fmt(nL)}</b> labels ready to deploy <button class="btn alt" id="acAll" style="margin-inline-start:8px">Copy all call-outs</button></p>
-  <div id="acL">${co.map(c=>`<details class="co" data-ts="${esc(c.ts.id)}"${acOpen.has(c.ts.id)?' open':''}><summary><b>${esc(c.ts.name)}</b> <span class="chip none">${fmt(c.stores.length)} store${c.stores.length===1?'':'s'}</span> <span class="chip ${c.days>=7?'none':'rel'}">${c.days?`${fmt(c.days)} day${c.days===1?'':'s'} on hand`:'Received today'}</span><small>${esc(tsReg(c.ts))} · ${c.want>c.ready?`labels on hand cover ${fmt(c.ready)} of ${fmt(c.want)} needed`:`${fmt(c.ready)} label${c.ready===1?'':'s'} ready`} · ${fmt(c.none)} with no deployment yet</small></summary>
+  <div id="acL">${co.map(c=>`<details class="co" data-ts="${esc(c.ts.id)}"${acOpen.has(c.ts.id)?' open':''}><summary><b>${esc(c.ts.name)}</b> <span class="chip none">${fmt(c.stores.length)} store${c.stores.length===1?'':'s'}</span>${c.sm?` <span class="chip sm">★ ${fmt(c.sm)} SM</span>`:''} <span class="chip ${c.days>=7?'none':'rel'}">${c.days?`${fmt(c.days)} day${c.days===1?'':'s'} on hand`:'Received today'}</span><small>${esc(tsReg(c.ts))} · ${c.want>c.ready?`labels on hand cover ${fmt(c.ready)} of ${fmt(c.want)} needed`:`${fmt(c.ready)} label${c.ready===1?'':'s'} ready`} · ${fmt(c.none)} with no deployment yet</small></summary>
     <button class="btn alt" data-cp="${esc(c.ts.id)}">Copy message for this TS</button>
-    <table class="stack"><thead><tr><th>Store</th><th>Labels to install now</th><th>Status</th></tr></thead><tbody>${c.stores.map(x=>`<tr data-sc="${esc(x.s[0])}" style="cursor:pointer"><td><b>${esc(x.s[1])}</b></td><td>${Object.entries(x.can).map(([m,q])=>`<code>${esc(m)}</code> ×${fmt(q)}`).join('<br>')}</td><td>${x.any?'<span class="chip rel">Partial</span>':'<span class="chip none">Not yet</span>'}</td></tr>`).join('')}</tbody></table></details>`).join('')}</div>`:`<p class="note pos">No store to call out${tt.some(x=>x.rel)?'. Every label on hand that a store needs is already deployed.':' yet. No labels have been released to TS.'}</p>`}
+    <table class="stack"><thead><tr><th>Store</th><th>Labels to install now</th><th>Status</th></tr></thead><tbody>${c.stores.map(x=>`<tr data-sc="${esc(x.s[0])}"${isSM(x.s)?' class="smr"':''} style="cursor:pointer"><td><b>${esc(x.s[1])}</b>${smChip(x.s)}</td><td>${Object.entries(x.can).map(([m,q])=>`<code>${esc(m)}</code> ×${fmt(q)}`).join('<br>')}</td><td>${x.any?'<span class="chip rel">Partial</span>':'<span class="chip none">Not yet</span>'}</td></tr>`).join('')}</tbody></table></details>`).join('')}</div>`:`<p class="note pos">No store to call out${tt.some(x=>x.rel)?'. Every label on hand that a store needs is already deployed.':' yet. No labels have been released to TS.'}</p>`}
   <h2 style="margin-top:32px">Rate by region</h2>
-  <table class="stack"><thead><tr><th>Region</th><th class="n">Need</th><th class="n">Deployed</th><th class="n">Rate</th><th class="n">Stores complete</th><th class="n">To call out</th></tr></thead><tbody>${rr.map(x=>`<tr${x.name===acR?' class="hot"':''}><td><b>${esc(x.name)}</b></td><td class="n">${fmt(x.need)}</td><td class="n">${fmt(x.got)}</td><td class="n"><b>${rateTxt(x.got,x.need)}</b>${bar(x.got,x.need)}</td><td class="n">${fmt(x.full)} / ${fmt(x.n)}</td><td class="n ${x.out?'neg':''}">${fmt(x.out)}</td></tr>`).join('')}</tbody></table>
+  <table class="stack"><thead><tr><th>Region</th><th class="n">Need</th><th class="n">Deployed</th><th class="n">Rate</th><th class="n">Stores complete</th><th class="n">To call out</th></tr></thead><tbody>${rr.map(x=>`<tr${x.name===acR?' class="hot"':''}><td><b>${esc(x.name)}</b></td><td class="n">${fmt(x.need)}</td><td class="n">${fmt(x.act)}</td><td class="n"><b>${rateTxt(x.got,x.need)}</b>${bar(x.got,x.need)}</td><td class="n">${fmt(x.full)} / ${fmt(x.n)}</td><td class="n ${x.out?'neg':''}">${fmt(x.out)}</td></tr>`).join('')}</tbody></table>
   <h2 style="margin-top:32px">Dealer ranking${acR?' — '+esc(acR):''}</h2>
-  <p class="note">Achievement rate of each dealer = labels deployed ÷ labels its stores need. Dealers with no ${cat} need in the ${SVN()} are not listed.</p>
-  <table class="stack" id="acD"><thead><tr><th>Rank</th><th>Dealer</th><th class="n">Need</th><th class="n">Deployed</th><th class="n">Rate</th><th class="n">Stores complete</th><th class="n">To call out</th><th>Achievement</th></tr></thead><tbody>${dd.map((x,i)=>{const [k,l]=badge(x);return `<tr><td>${x.got?i+1:'–'}</td><td><b>${esc(x.name)}</b></td><td class="n">${fmt(x.need)}</td><td class="n">${fmt(x.got)}</td><td class="n"><b>${rateTxt(x.got,x.need)}</b>${bar(x.got,x.need)}</td><td class="n">${fmt(x.full)} / ${fmt(x.n)}</td><td class="n ${x.out?'neg':''}">${fmt(x.out)}</td><td><span class="chip ${k}">${l}</span></td></tr>`}).join('')}</tbody></table>
+  <p class="note">Achievement rate of each dealer = labels deployed ÷ labels its stores need. SM is pinned on top and rated by stores: SM stores with a label deployed ÷ SM stores that need labels. Dealers with no ${cat} need in the ${SVN()} are not listed.</p>
+  <table class="stack" id="acD"><thead><tr><th>Rank</th><th>Dealer</th><th class="n">Need</th><th class="n">Deployed</th><th class="n">Rate</th><th class="n">Stores complete</th><th class="n">To call out</th><th>Achievement</th></tr></thead><tbody>${dd.map(x=>{const [k,l]=badge(x);return `<tr${x.sm?' class="smr"':''}><td>${x.got?x.rk:'–'}</td><td><b>${esc(x.name)}</b>${x.sm?' <span class="chip sm">★ Priority</span>':''}</td><td class="n">${fmt(x.q)}</td><td class="n">${fmt(x.act)}</td><td class="n"><b>${rateTxt(x.got,x.need)}</b>${bar(x.got,x.need)}</td><td class="n">${fmt(x.full)} / ${fmt(x.n)}</td><td class="n ${x.out?'neg':''}">${fmt(x.out)}</td><td><span class="chip ${k}">${l}</span></td></tr>`}).join('')}</tbody></table>
   <h2 style="margin-top:32px">TS ranking${acR?' — '+esc(acR):''}</h2>
-  <table class="stack"><thead><tr><th>Rank</th><th>TS</th><th class="n">Need</th><th class="n">Received</th><th class="n">Deployed</th><th class="n">Rate</th><th class="n">Stores complete</th><th>Achievement</th></tr></thead><tbody>${tt.map((x,i)=>{const [k,l]=badge(x);return `<tr><td>${x.got?i+1:'–'}</td><td><b>${esc(x.name)}</b><br><small style="color:var(--mut)">${esc(tsReg(x.t))}</small></td><td class="n">${fmt(x.need)}</td><td class="n">${fmt(x.rel)}</td><td class="n">${fmt(x.got)}</td><td class="n"><b>${rateTxt(x.got,x.need)}</b>${bar(x.got,x.need)}</td><td class="n">${fmt(x.full)} / ${fmt(x.n)}</td><td><span class="chip ${k}">${l}</span></td></tr>`}).join('')}</tbody></table>`;
+  <table class="stack"><thead><tr><th>Rank</th><th>TS</th><th class="n">Need</th><th class="n">Received</th><th class="n">Deployed</th><th class="n">Rate</th><th class="n">Stores complete</th><th>Achievement</th></tr></thead><tbody>${tt.map((x,i)=>{const [k,l]=badge(x);return `<tr><td>${x.got?i+1:'–'}</td><td><b>${esc(x.name)}</b><br><small style="color:var(--mut)">${esc(tsReg(x.t))}</small></td><td class="n">${fmt(x.need)}</td><td class="n">${fmt(x.rel)}</td><td class="n">${fmt(x.act)}</td><td class="n"><b>${rateTxt(x.got,x.need)}</b>${bar(x.got,x.need)}</td><td class="n">${fmt(x.full)} / ${fmt(x.n)}</td><td><span class="chip ${k}">${l}</span></td></tr>`}).join('')}</tbody></table>`;
+  if($('#smNo'))$('#smNo').ontoggle=e=>{smOpen=e.target.open;ls.set('smo',smOpen?'1':'0')};
+  if($('#smYes'))$('#smYes').ontoggle=e=>{smOpen2=e.target.open};
+  $('#smBox').onclick=e=>{const r=e.target.closest('[data-sc]');if(r)storeDlg(r.dataset.sc)};
   $('#acReg').onchange=e=>{acR=e.target.value;ls.set('acr',acR);render()};
   if(co.length){$('#acAll').onclick=()=>copyTxt(co.map(callMsg).join('\n\n--------------------\n\n'),`Copied call-outs for ${co.length} TS`);
     for(const d of document.querySelectorAll('#acL details'))d.ontoggle=()=>d.open?acOpen.add(d.dataset.ts):acOpen.delete(d.dataset.ts);
@@ -475,8 +502,8 @@ function vTs(){
     $('#tsCopy').onclick=async()=>{try{await navigator.clipboard.writeText(FORM_URL);toast('Form link copied — send it to your TS')}catch{toast('Copy blocked. Link: '+FORM_URL)}};
     $('#tsSel').onchange=e=>{curTs=e.target.value;ls.set('ts',curTs);pickStore='';pendingFiles=[];render()};
     if(!s){const draw=()=>{const q=$('#stQ').value.trim().toLowerCase(),all=$('#stAll').checked;
-        const list=D.stores.filter(x=>(all||x[6]===curTs)&&(!q||x[1].toLowerCase().includes(q)||x[0].toLowerCase().includes(q)||x[2].toLowerCase().includes(q))).slice(0,40);
-        $('#stP').innerHTML=list.length?list.map(x=>{const dn=tot(g(`sd|${x[0]}|${cat}`));return `<button type="button" data-st="${esc(x[0])}"><b>${esc(x[1])}</b><br><small>${esc(x[0])} · ${esc(x[2])} · ${x[5][cat]?Object.keys(x[5][cat]).length+' '+cat+' models in '+SVN():'no '+cat+' '+SVN()}${svChip(x)}${dn?' · '+fmt(dn)+' deployed':''}${x[6]&&x[6]!==curTs?' · TS '+esc(tsName(x[6])):''}</small></button>`}).join(''):'<p class="note" style="padding:10px">No store found.</p>'};
+        const list=D.stores.filter(x=>(all||x[6]===curTs)&&(!q||x[1].toLowerCase().includes(q)||x[0].toLowerCase().includes(q)||x[2].toLowerCase().includes(q))).sort((a,b)=>isSM(b)-isSM(a)).slice(0,40);
+        $('#stP').innerHTML=list.length?list.map(x=>{const dn=tot(g(`sd|${x[0]}|${cat}`));return `<button type="button" data-st="${esc(x[0])}"><b>${esc(x[1])}</b>${smChip(x)}<br><small>${esc(x[0])} · ${esc(x[2])} · ${x[5][cat]?Object.keys(x[5][cat]).length+' '+cat+' models in '+SVN():'no '+cat+' '+SVN()}${svChip(x)}${dn?' · '+fmt(dn)+' deployed':''}${x[6]&&x[6]!==curTs?' · TS '+esc(tsName(x[6])):''}</small></button>`}).join(''):'<p class="note" style="padding:10px">No store found.</p>'};
       $('#stQ').oninput=draw;$('#stAll').onchange=draw;$('#stP').onclick=e=>{const b=e.target.closest('[data-st]');if(b){pickStore=b.dataset.st;render()}};draw();
     }else{
       $('#stClr').onclick=()=>{pickStore='';pendingFiles=[];render()};
@@ -573,11 +600,11 @@ function buildForm(ok){
   if(!s){
     fDraw=()=>{const q=$('#fQ').value.trim().toLowerCase(),mine=$('#fMine').checked;const tr=Object.fromEntries(TSL.map(t=>[t.id,tsReg(t)]));
       const hit=D.stores.filter(x=>storeReg(x,tr)===fReg&&(!mine||x[6]===curTs)&&(!q||x[1].toLowerCase().includes(q)||x[0].toLowerCase().includes(q)||x[2].toLowerCase().includes(q)))
-        .sort((a,b)=>(b[6]===curTs)-(a[6]===curTs)||a[1].localeCompare(b[1]));
+        .sort((a,b)=>(b[6]===curTs)-(a[6]===curTs)||isSM(b)-isSM(a)||a[1].localeCompare(b[1]));
       const list=hit.slice(0,60);
-      $('#fCnt').textContent=`Showing ${list.length} of ${hit.length} store${hit.length===1?'':'s'} in ${fReg}${mine?' (mine only)':''}. Your stores are listed first.`;
+      $('#fCnt').textContent=`Showing ${list.length} of ${hit.length} store${hit.length===1?'':'s'} in ${fReg}${mine?' (mine only)':''}. Your stores are listed first, SM stores on top (priority).`;
       const lab={none:'<span class="chip none">Not yet</span>',part:'<span class="chip rel">Partial</span>',done:'<span class="chip dep">Complete</span>'};
-      $('#fP').innerHTML=list.length?list.map(x=>{const st=storeStat(x);return `<button type="button" data-st="${esc(x[0])}"><b>${esc(x[1])}</b> ${x[5][cat]?lab[st.st]:''}<br><small>${esc(x[0])} · ${x[5][cat]?st.got+' of '+st.ms+' '+cat+' models done':'no '+cat+' '+SVN()}${svChip(x)}${x[6]===curTs?' · <b>my store</b>':x[6]?' · TS '+esc(tsName(x[6])):''}</small></button>`}).join(''):'<p class="note" style="padding:10px">No store found.</p>'};
+      $('#fP').innerHTML=list.length?list.map(x=>{const st=storeStat(x);return `<button type="button" data-st="${esc(x[0])}"><b>${esc(x[1])}</b>${smChip(x)} ${x[5][cat]||st.sm?lab[st.st]:''}<br><small>${esc(x[0])} · ${st.sm?fmt(st.dep)+' '+cat+' labels deployed':x[5][cat]?st.got+' of '+st.ms+' '+cat+' models done':'no '+cat+' '+SVN()}${svChip(x)}${x[6]===curTs?' · <b>my store</b>':x[6]?' · TS '+esc(tsName(x[6])):''}</small></button>`}).join(''):'<p class="note" style="padding:10px">No store found.</p>'};
     $('#fQ').oninput=fDraw;$('#fMine').onchange=fDraw;$('#fP').onclick=e=>{const b=e.target.closest('[data-st]');if(b){fStore=b.dataset.st;fMore=false;render();scrollTo({top:0})}};
   }else{
     fDraw=null;
@@ -605,17 +632,19 @@ function paintForm(ok){
 }
 
 /* ---------- stores ---------- */
-let stQ=ls.get('stq',''),stW=ls.get('stw',''),stS='all',stT='',stN=100,stBuilt='';
+let stQ=ls.get('stq',''),stW=ls.get('stw',''),stS='all',stT='',stSM=false,stN=100,stBuilt='';
 function storeStat(s){const al=s[5][cat]||{},dn=g(`sd|${s[0]}|${cat}`),ms=Object.keys(al);const got=ms.filter(m=>(dn[m]||0)>=al[m]).length;const any=tot(dn)>0;
+  if(any&&isSM(s))return {ms:ms.length,got,dep:tot(dn),st:'done',sm:1};
   return {ms:ms.length,got,dep:tot(dn),st:!any?'none':got>=ms.length&&ms.length?'done':'part'}}
 function vStores(){
   if(stBuilt!==cat){stBuilt=cat;
-    $('#v-stores').innerHTML=`<h2>Stores — ${cat} label coverage</h2><p class="note">A store is complete when every model in its ${cat} ${SVN()} has a deployed label.${D.survey?` Store targets come from the DOE survey (as of ${esc(svAsOf())}); stores with a pending survey are not counted yet.`:''}</p>
+    $('#v-stores').innerHTML=`<h2>Stores — ${cat} label coverage</h2><p class="note">A store is complete when every model in its ${cat} ${SVN()} has a deployed label. <b>SM stores are the top priority</b>: they are listed first and count as complete once any ${cat} label is deployed.${D.survey?` Store targets come from the DOE survey (as of ${esc(svAsOf())}); stores with a pending survey are not counted yet.`:''}</p>
     <div class="row"><div style="flex:2 1 220px"><label for="sQ">Search</label><input id="sQ" value="${esc(stQ)}" placeholder="Store, code or dealer"></div>
     <div style="flex:1 1 160px"><label for="sW">Warehouse</label><select id="sW"><option value="">All</option>${D.wh.map(w=>`<option value="${esc(w.id)}">${esc(w.area)}</option>`).join('')}<option value="-">No area</option></select></div>
     <div style="flex:1 1 180px"><label for="sTs">TS</label><select id="sTs"><option value="">All TS</option>${BASE_TS.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></div>
-    <div style="flex:1 1 140px"><label for="sS">Status</label><select id="sS"><option value="all">All</option><option value="none">Not yet</option><option value="part">Partial</option><option value="done">Complete</option>${D.survey?'<option value="pend">Survey pending</option>':''}</select></div></div>
+    <div style="flex:1 1 140px"><label for="sS">Status</label><select id="sS"><option value="all">All</option><option value="none">Not yet</option><option value="part">Partial</option><option value="done">Complete</option>${D.survey?'<option value="pend">Survey pending</option>':''}</select></div><label style="flex:0 0 auto;padding-bottom:12px"><input type="checkbox" id="sSM" style="width:auto;min-height:0"> SM only</label></div>
     <div class="kpis" id="sK"></div><table class="stack"><thead><tr><th>Store</th><th>Area / TS</th><th class="n">Models</th><th class="n">Labels deployed</th><th>Status</th></tr></thead><tbody id="sT"></tbody></table><div id="sMore"></div>`;
+    $('#sSM').checked=stSM;$('#sSM').onchange=e=>{stSM=e.target.checked;stN=100;paintStores()};
     $('#sW').value=stW;$('#sS').value=stS;
     $('#sQ').oninput=e=>{stQ=e.target.value;ls.set('stq',stQ);stN=100;paintStores()};$('#sW').onchange=e=>{stW=e.target.value;ls.set('stw',stW);stN=100;paintStores()};$('#sS').onchange=e=>{stS=e.target.value;stN=100;paintStores()};$('#sTs').value=stT;$('#sTs').onchange=e=>{stT=e.target.value;stN=100;paintStores()};
     $('#sT').onclick=e=>{const r=e.target.closest('[data-sc]');if(r)storeDlg(r.dataset.sc)};
@@ -628,9 +657,9 @@ function paintStores(){
   const all=stS==='pend'?pend.map(s=>[s,{...storeStat(s),st:'pend'}]):D.stores.filter(s=>s[5][cat]).map(s=>[s,storeStat(s)]);
   const k={none:0,part:0,done:0};for(const s of D.stores)if(s[5][cat])k[storeStat(s).st]++;
   $('#sK').innerHTML=[[k.none+k.part+k.done,'Stores with '+SVN()],[k.done,'Complete'],[k.part,'Partial'],[k.none,'Not yet'],...(D.survey?[[pend.length,'Survey pending']]:[])].map(([v,l])=>`<div><b>${fmt(v)}</b><span>${l}</span></div>`).join('');
-  const f=all.filter(([s,x])=>(!stW||(stW==='-'?!s[4]:s[4]===stW))&&(stS==='all'||stS==='pend'||x.st===stS)&&(!stT||s[6]===stT)&&(!q||s[1].toLowerCase().includes(q)||s[0].toLowerCase().includes(q)||s[2].toLowerCase().includes(q)||(s[6]&&tsName(s[6]).toLowerCase().includes(q))));
+  const f=all.filter(([s,x])=>(!stSM||isSM(s))&&(!stW||(stW==='-'?!s[4]:s[4]===stW))&&(stS==='all'||stS==='pend'||x.st===stS)&&(!stT||s[6]===stT)&&(!q||s[1].toLowerCase().includes(q)||s[0].toLowerCase().includes(q)||s[2].toLowerCase().includes(q)||(s[6]&&tsName(s[6]).toLowerCase().includes(q)))).sort((a,b)=>isSM(b[0])-isSM(a[0]));
   const lab={none:'<span class="chip none">Not yet</span>',part:'<span class="chip rel">Partial</span>',done:'<span class="chip dep">Complete</span>',pend:'<span class="chip none">Survey pending</span>'};
-  $('#sT').innerHTML=f.slice(0,stN).map(([s,x])=>`<tr data-sc="${esc(s[0])}" style="cursor:pointer"><td><b>${esc(s[1])}</b><br><small style="color:var(--mut)">${esc(s[0])} · ${esc(s[2])}</small></td><td>${esc(s[4]?whName(s[4]):grp(s[3]))}<br><small style="color:var(--mut)">${s[6]?esc(tsName(s[6])):'No TS'}</small></td><td class="n">${x.got} / ${x.ms}</td><td class="n">${fmt(x.dep)}</td><td>${lab[x.st]}</td></tr>`).join('')||'<tr><td colspan="5" class="note">No stores match.</td></tr>';
+  $('#sT').innerHTML=f.slice(0,stN).map(([s,x])=>`<tr data-sc="${esc(s[0])}"${isSM(s)?' class="smr"':''} style="cursor:pointer"><td><b>${esc(s[1])}</b>${smChip(s)}<br><small style="color:var(--mut)">${esc(s[0])} · ${esc(s[2])}</small></td><td>${esc(s[4]?whName(s[4]):grp(s[3]))}<br><small style="color:var(--mut)">${s[6]?esc(tsName(s[6])):'No TS'}</small></td><td class="n">${x.sm?'Done':`${x.got} / ${x.ms}`}</td><td class="n">${fmt(x.dep)}</td><td>${lab[x.st]}</td></tr>`).join('')||'<tr><td colspan="5" class="note">No stores match.</td></tr>';
   $('#sMore').innerHTML=f.length>stN?`<button class="btn alt" id="sMoreB" style="margin-top:12px">Show more (${fmt(f.length-stN)} left)</button>`:'';
   if(f.length>stN)$('#sMoreB').onclick=()=>{stN+=200;paintStores()};
 }
