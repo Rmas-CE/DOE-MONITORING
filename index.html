@@ -424,7 +424,7 @@ function vWarehouse(){
       <form id="trfF" class="hide" style="margin-top:14px"><p class="note">Move labels that ${esc(w.area)} already received to another warehouse. ${esc(w.area)} received and on-hand go down, and the other warehouse goes up by the same quantity. Expected stays as it is.</p>
         <div class="row"><div style="flex:1 1 180px"><label for="trfTo">Transfer to</label><select id="trfTo" required><option value="">Select warehouse…</option>${D.wh.filter(x=>x.id!==curWh).map(x=>`<option value="${esc(x.id)}">${esc(x.area)} — ${esc(x.group)}</option>`).join('')}</select></div><div style="flex:1 1 140px"><label for="trfD">Date transferred</label><input type="date" id="trfD" value="${today()}" required></div><div style="flex:1 1 160px"><label for="trfRef">DR / reference no.</label><input id="trfRef" maxlength="60"></div></div>
         ${linesHTML('trfL',D.models[cat])}
-        <div class="row" style="margin-top:12px"><div style="flex:1 1 100%"><label for="trfN">Remarks</label><input id="trfN" maxlength="200"></div><button class="btn" id="trfB">Save transfer</button></div></form>
+        <div class="row" style="margin-top:12px"><div style="flex:1 1 100%"><label for="trfN">Remarks</label><input id="trfN" maxlength="200"></div><button class="btn" id="trfB">Save transfer</button><button type="button" class="btn alt" id="trfFill">Fill from ${SVN()}</button></div><p class="note" id="trfS" style="margin-top:8px"></p></form>
       <details style="margin-top:16px"><summary style="cursor:pointer;font-weight:600">Add a TS not in the ALL STORE list</summary><form id="tsF" class="row" style="margin-top:10px"><div style="flex:1 1 200px"><label for="tsN">TS name</label><input id="tsN" required maxlength="80"></div><button class="btn alt">Add to ${esc(w.area)}</button></form></details>
     </div></div></div>`;
     $('#whSel').onchange=e=>{curWh=e.target.value;ls.set('wh',curWh);render()};
@@ -433,10 +433,17 @@ function vWarehouse(){
     const trfTop=()=>{paintTrf(); // models with on-hand go to the top
       const L0=$('#trfL'),on=whOn(),k=d=>{const m=d.querySelector('input').dataset.m;return (d.classList.contains('hl')?0:on[m]>0?1:2)*1e4+D.models[cat].indexOf(m)};
       L0.append(...[...L0.children].sort((a,b)=>k(a)-k(b)));L0.scrollTop=0};
+    $('#trfL').addEventListener('input',()=>paintTrfS());
+    // what the other warehouse still needs for its TS, up to the on-hand here
+    $('#trfFill').onclick=()=>{const to=$('#trfTo').value;if(!to)return toast('Pick the warehouse to transfer to first.');
+      const sh=whShort(to),on=whOn();let miss=0;
+      for(const i of document.querySelectorAll('#trfL input')){const m=i.dataset.m,n=sh[m]||0,v=Math.min(n,Math.max(0,on[m]||0));miss+=n-v;i.value=v>0?v:''}
+      paintTrfS();
+      if(!tot(sh))toast(`${whName(to)} already has enough labels for its ${SVN()} need.`);else if(miss)toast(`${w.area} on-hand is short by ${fmt(miss)} labels for ${whName(to)} — filled what is available.`)};
     $('#trfTo').onchange=trfTop;$('#fTrf').addEventListener('click',trfTop);
     $('#trfF').onsubmit=async ev=>{ev.preventDefault();if(!writeOK())return;const to=$('#trfTo').value;if(!to)return toast('Pick the warehouse to transfer to.');const lines=readLines('trfL');if(!tot(lines))return toast('Enter at least one quantity.');
       const on=whOn(),over=Object.keys(lines).filter(m=>lines[m]>(on[m]||0));if(over.length)return toast('More than warehouse on-hand: '+over.join(', '));
-      const b=$('#trfB');b.disabled=true;if(await save('trf',{wh:curWh,store:to,storeName:'To: '+whName(to),lines,date:$('#trfD').value,ref:$('#trfRef').value.trim(),note:$('#trfN').value.trim()})){toast(`Transferred ${fmt(tot(lines))} labels from ${w.area} to ${whName(to)}`);for(const i of document.querySelectorAll('#trfL input'))i.value='';$('#trfRef').value='';$('#trfN').value=''}b.disabled=false};
+      const b=$('#trfB');b.disabled=true;if(await save('trf',{wh:curWh,store:to,storeName:'To: '+whName(to),lines,date:$('#trfD').value,ref:$('#trfRef').value.trim(),note:$('#trfN').value.trim()})){toast(`Transferred ${fmt(tot(lines))} labels from ${w.area} to ${whName(to)}`);for(const i of document.querySelectorAll('#trfL input'))i.value='';$('#trfRef').value='';$('#trfN').value='';paintTrfS()}b.disabled=false};
     $('#rcvFill').onclick=()=>{const e=w.exp[cat]||{},r=g(`wr|${curWh}|${cat}`);for(const i of document.querySelectorAll('#rcvL input')){const d=(e[i.dataset.m]||0)-(r[i.dataset.m]||0);i.value=d>0?d:''}};
     $('#relFill').onclick=()=>{const ts=$('#relTs').value;if(!ts)return toast('Pick a trade supervisor first.');
       const need=giveLines(ts),on=whOn();let short=0;
@@ -469,11 +476,20 @@ function vWarehouse(){
   paintRel();paintTrf();
 }
 // labels the TS of a warehouse still need and that warehouse does not have
-function whShort(w){const n={},on=whOn(w),o={};for(const t of TSL)if(t.wh===w)for(const [m,q] of Object.entries(giveLines(t.id)))n[m]=(n[m]||0)+q;for(const m in n){const d=n[m]-Math.max(0,on[m]||0);if(d>0)o[m]=d}return o}
+function whGive(w){const n={};for(const t of TSL)if(t.wh===w)for(const [m,q] of Object.entries(giveLines(t.id)))n[m]=(n[m]||0)+q;return n}
+function whNeed(w){const n={};for(const t of TSL)if(t.wh===w)for(const [m,q] of Object.entries(tsNeed(t.id)))n[m]=(n[m]||0)+q;return n}
+function whShort(w){const n=whGive(w),on=whOn(w),o={};for(const m in n){const d=n[m]-Math.max(0,on[m]||0);if(d>0)o[m]=d}return o}
 function paintTrf(){
-  const on=whOn(),to=$('#trfTo').value,sh=to?whShort(to):{};
-  setHints('trfL',m=>`on-hand ${fmt(on[m]||0)}`+(sh[m]?` · ${whName(to)} short ${fmt(sh[m])}`:''));
+  const on=whOn(),to=$('#trfTo').value,sh=to?whShort(to):{},nd=to?whNeed(to):{};
+  setHints('trfL',m=>`on-hand ${fmt(on[m]||0)}`+(nd[m]?` · ${whName(to)} ${SVN()} ${fmt(nd[m])}, ${sh[m]?'short '+fmt(sh[m]):'enough'}`:''));
   for(const d of document.querySelectorAll('#trfL .ln')){const m=d.querySelector('input').dataset.m;d.classList.toggle('hl',!!(sh[m]&&on[m]>0))}
+  paintTrfS();
+}
+function paintTrfS(){
+  const to=$('#trfTo').value;if(!to){$('#trfS').textContent='';return}
+  const v=readLines('trfL'),own=whGive(curWh),on=whOn();let cut=0;
+  for(const m in v)cut+=Math.min(v[m],Math.max(0,(own[m]||0)-Math.max(0,(on[m]||0)-v[m])));
+  $('#trfS').innerHTML=`${esc(whName(to))}: ${SVN()} need ${fmt(tot(whNeed(to)))} · on-hand ${fmt(tot(whOn(to)))} · still to receive ${fmt(tot(whShort(to)))}${tot(v)?` · this transfer <b>${fmt(tot(v))}</b>`:''}${cut?`<br><span class="neg">${fmt(cut)} of these labels are still needed by ${esc(whName(curWh))}'s own TS.</span>`:''}`;
 }
 function paintRel(){
   const on=whOn(),ts=$('#relTs').value,need=ts?tsNeed(ts):{},r=ts?g(`tl|${ts}|${cat}`):{};
