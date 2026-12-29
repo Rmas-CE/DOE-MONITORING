@@ -17,11 +17,12 @@ h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.1;margin:0}
 header{background:var(--g);color:#fff;padding:22px 0 26px}
 header h1{font-size:clamp(28px,4.4vw,44px);color:#fff}
 .top{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.ctl label{color:var(--lime);font-size:14px}.ctl select{width:auto;min-width:170px}
 .sub{color:var(--lime);margin:6px 0 0;font-size:15px}
 .seg{display:inline-flex;background:rgba(255,255,255,.1);border-radius:999px;padding:4px}
 .seg button{background:none;border:0;color:#fff;font:600 15px Inter,sans-serif;padding:10px 18px;border-radius:999px;min-height:44px;cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--lime);color:var(--g)}
-.pipe{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin-top:22px;border-top:1px solid rgba(230,245,200,.3)}
+.pipe{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin-top:22px;border-top:1px solid rgba(230,245,200,.3)}
 .pipe div{padding:14px 14px 0 0}
 .pipe b{display:block;font:700 clamp(26px,4vw,40px)/1.05 "Inter Tight",sans-serif;color:#fff}
 .pipe span{color:var(--lime);font-size:14px}
@@ -120,12 +121,13 @@ body.fm header,body.fm nav{display:none}body.fm main{padding-top:0}
         <h1>DOE label deployment</h1>
         <p class="sub" id="hsub">Warehouse receiving → release to TS → deployed in stores, with photo proof</p>
       </div>
+      <div class="ctl"><label for="regSel">Region</label><select id="regSel"><option value="">All regions</option></select>
       <div class="seg" id="cats" role="group" aria-label="Category">
         <button data-cat="REF" aria-pressed="true">REF</button>
         <button data-cat="WM" aria-pressed="false">WM</button>
         <button data-cat="AV" aria-pressed="false">AV</button>
         <button data-cat="AC" aria-pressed="false">AC</button>
-      </div>
+      </div></div>
     </div>
     <div class="pipe" id="pipe"></div>
   </div>
@@ -238,42 +240,55 @@ const sgn=n=>n>0?'+'+fmt(n):n<0?'−'+fmt(-n):'0';
 const noAl=()=>!D.wh.some(w=>tot((w.exp||{})[cat]));
 const svChip=s=>svSt(s[8])==='P'?' <span class="chip none">Survey pending</span>':svSt(s[8])==='N'?' <span class="chip none">Not carried</span>':'';
 const SWH={},STS={};
+// region filter for the whole dashboard ('' = all). NGMA and SGMA are both served by the GMA warehouse (Cubao)
+let acR=ls.get('acr','');
+const RT=()=>acR?' — '+esc(acR):'',gma=()=>acR==='NGMA'||acR==='SGMA';
+const whIn=()=>{const l=D.wh.filter(w=>!acR||w.group===(gma()?'GMA':acR));return l.length?l:D.wh};
+const tsIn=()=>TSL.filter(t=>!acR||tsReg(t)===acR);
+const stIn=()=>{if(!acR)return D.stores;const tr=Object.fromEntries(TSL.map(t=>[t.id,tsReg(t)]));return D.stores.filter(s=>storeReg(s,tr)===acR)};
+// an entry belongs to the region of its TS; receiving, printing and transfers go by warehouse
+const txIn=()=>{if(!acR)return ()=>true;const a=new Set(tsIn().map(t=>t.id)),b=new Set(whIn().map(w=>w.id));return t=>t.ts?a.has(t.ts):b.has(t.wh)||(t._k==='trf'&&b.has(t.store))};
+const gmaNote=()=>gma()?' The Cubao warehouse serves both NGMA and SGMA, so its figures cover the two regions.':'';
+function paintReg(){const l=regions();if(acR&&!l.includes(acR))acR='';const s=$('#regSel'),k=l.join('|');if(s.dataset.k!==k){s.dataset.k=k;s.innerHTML='<option value="">All regions</option>'+l.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')}if(s.value!==acR)s.value=acR}
+$('#regSel').onchange=e=>{acR=e.target.value;ls.set('acr',acR);pickStore='';stN=lgN=100;render()};
 
 /* ---------- header pipeline ---------- */
 function paintPipe(){
-  let e=0,r=0,l=0,d=0,y=0;for(const w of D.wh){const t=whTotals(w.id);e+=t.exp;r+=t.rcv;y+=t.tmp;l+=t.rel;d+=t.dep}
-  const cv=covOf(D.stores),nd=cv.need;
-  const st=D.stores.filter(s=>s[5][cat]).length,sd=D.stores.filter(s=>s[5][cat]&&tot(g(`sd|${s[0]}|${cat}`))>0).length;
+  let e=0,r=0,l=0,d=0,y=0,wo=0,yo=0,yl=0;const W=whIn(),S=stIn();for(const w of W){const t=whTotals(w.id);e+=t.exp;r+=t.rcv;y+=t.tmp;wo+=t.whOn;yo+=t.tmpOn;yl+=t.relT;l+=t.rel;d+=t.dep}
+  if(acR){l=d=yl=0;for(const t of tsIn()){yl+=tot(g(`tlt|${t.id}|${cat}`));l+=tot(g(`tl|${t.id}|${cat}`));d+=tot(g(`td|${t.id}|${cat}`))}}
+  const cv=covOf(S),nd=cv.need;
+  const st=S.filter(s=>s[5][cat]).length,sd=S.filter(s=>s[5][cat]&&tot(g(`sd|${s[0]}|${cat}`))>0).length;
   const cell=(v,lab,p,sm)=>`<div><b>${fmt(v)}</b><span>${lab}</span><i><em style="width:${Math.min(100,p)}%"></em></i><small>${sm}</small></div>`;
-  $('#pipe').innerHTML=cell(e,'Expected labels',e?100:0,`${D.models[cat].length} ${cat} models · ${e?'9 warehouses':'no allocation yet'}`)+
-    cell(r,'Received at warehouse',pct(r,e||nd),(e?`${pct(r,e)}% of expected · ${fmt(Math.max(0,e-r))} still due`:`${pct(r,nd)}% of ${SVN()} need`)+(y?` · + ${fmt(y)} temporary print`:''))+
-    cell(l,'Released to TS',pct(l,e||nd),`WH on-hand ${fmt(r+y-l)}`)+
+  $('#pipe').innerHTML=cell(e,'Expected labels',e?100:0,`${D.models[cat].length} ${cat} models · ${e?`${W.length} warehouse${W.length===1?'':'s'}`:'no allocation yet'}`)+
+    cell(r,'Received at warehouse',pct(r,e||nd),e?`${pct(r,e)}% of expected · ${fmt(Math.max(0,e-r))} still due`:`${pct(r,nd)}% of ${SVN()} need`)+
+    cell(y,'Temporary print',pct(y,nd),`${fmt(yl)} released to TS · ${fmt(yo)} on-hand`)+
+    cell(l,'Released to TS',pct(l,e||nd),`${yl?`${fmt(l-yl)} received · ${fmt(yl)} temporary · `:''}WH on-hand ${fmt(wo)}`)+
     cell(d,'Deployed to stores',rate(cv.got,nd),`${rateTxt(cv.got,nd)} of ${SVN()} need ${fmt(nd)} · TS on-hand ${fmt(l-d)} · ${fmt(sd)} of ${fmt(st)} stores`);
 }
 
 /* ---------- overview ---------- */
 function vOverview(){
-  const rows=D.wh.map(w=>{const t=whTotals(w.id);return `<tr><td><b>${esc(w.area)}</b><br><small style="color:var(--mut)">${esc(w.group)}</small></td>
+  const inR=txIn(),rows=whIn().map(w=>{const t=whTotals(w.id);return `<tr><td><b>${esc(w.area)}</b><br><small style="color:var(--mut)">${esc(w.group)}</small></td>
   <td class="n">${fmt(t.exp)}</td><td class="n">${fmt(t.rcv)}<div class="bar"><em style="width:${Math.min(100,pct(t.rcv,t.exp))}%"></em></div></td><td class="n">${fmt(t.tmp)}</td>
   <td class="n ${t.rcv<t.exp?'neg':t.exp?'pos':''}">${t.rcv<t.exp?'-'+fmt(t.exp-t.rcv):t.exp?'Complete':'–'}</td>
   <td class="n">${sgn(t.trf)}</td><td class="n">${spl(t.whOn,t.tmpOn)}</td><td class="n">${fmt(t.tsOn)}</td><td class="n">${fmt(t.dep)}</td>
   <td class="n">${fmt(t.done)} / ${fmt(t.stores)}<div class="bar"><em style="width:${pct(t.done,t.stores)}%"></em></div></td></tr>`}).join('');
   const wi=Object.fromEntries(D.wh.map((w,i)=>[w.id,i]));
-  const tsRows=TSL.map(ts=>{const rel=tot(g(`tl|${ts.id}|${cat}`)),dep=tot(g(`td|${ts.id}|${cat}`)),need=tot(tsNeed(ts.id));return {ts,rel,dep,need,give:toGive(ts.id),on:rel-dep,st:tsStores(ts.id)}}).filter(x=>x.rel||x.dep||x.st.n).sort((a,b)=>(wi[a.ts.wh]??99)-(wi[b.ts.wh]??99)||b.on-a.on||a.ts.name.localeCompare(b.ts.name));
-  $('#v-overview').innerHTML=`${achHTML()}<h2>${cat} labels by warehouse</h2><p class="note">${noAl()?`${cat} has no warehouse allocation yet, so Expected is 0. `:'Expected = DOE label allocation per area warehouse. '}Received = actual labels at the warehouse, including transfers in (+) and out (−); the Transferred column shows how many. Temporary print = temporary DOE labels printed; they do not reduce Short. WH on-hand = received + temporary print − released. With TS = released − deployed.</p>
+  const tsRows=tsIn().map(ts=>{const rel=tot(g(`tl|${ts.id}|${cat}`)),dep=tot(g(`td|${ts.id}|${cat}`)),need=tot(tsNeed(ts.id));return {ts,rel,dep,need,give:toGive(ts.id),on:rel-dep,st:tsStores(ts.id)}}).filter(x=>x.rel||x.dep||x.st.n).sort((a,b)=>(wi[a.ts.wh]??99)-(wi[b.ts.wh]??99)||b.on-a.on||a.ts.name.localeCompare(b.ts.name));
+  $('#v-overview').innerHTML=`${achHTML()}<h2>${cat} labels by warehouse${RT()}</h2><p class="note">${noAl()?`${cat} has no warehouse allocation yet, so Expected is 0. `:'Expected = DOE label allocation per area warehouse. '}Received = actual labels at the warehouse, including transfers in (+) and out (−); the Transferred column shows how many. Temporary print = temporary DOE labels printed; they do not reduce Short. WH on-hand = received + temporary print − released. With TS = released − deployed.${gmaNote()}</p>
   <div class="scroll"><table><thead><tr><th>Warehouse</th><th class="n">Expected</th><th class="n">Received</th><th class="n">Temporary print</th><th class="n">Short</th><th class="n">Transferred</th><th class="n">WH on-hand</th><th class="n">With TS</th><th class="n">Deployed</th><th class="n">Stores done</th></tr></thead><tbody>${rows}</tbody></table></div>
   ${overHTML()}
-  <h2 style="margin-top:32px">Latest ${cat} deployments</h2>
-  ${(()=>{const l=P.filter(t=>t.cat===cat).slice().sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,12);return l.length?`<div class="feed">${l.map(t=>`<div class="card">${t.photos&&t.photos[0]?`<img loading="lazy" referrerpolicy="no-referrer" data-ph="${esc(t.photos[0])}" src="${imgUrl(t.photos[0],400)}" alt="Proof photo">`:'<div class="nop">No photo</div>'}<div class="cb"><b>${esc(t.storeName||t.store)}</b><small>${esc(tsName(t.ts))} · ${esc(t.date)}</small><small>${fmt(tot(t.lines))} labels${t.photos&&t.photos.length>1?' · '+t.photos.length+' photos':''}</small></div></div>`).join('')}</div>`:`<p class="note">No ${cat} deployments yet.</p>`})()}
-  <h2 style="margin-top:32px">Trade supervisors — ${cat} labels on hand and stores done</h2>
+  <h2 style="margin-top:32px">Latest ${cat} deployments${RT()}</h2>
+  ${(()=>{const l=P.filter(t=>t.cat===cat&&inR(t)).slice().sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,12);return l.length?`<div class="feed">${l.map(t=>`<div class="card">${t.photos&&t.photos[0]?`<img loading="lazy" referrerpolicy="no-referrer" data-ph="${esc(t.photos[0])}" src="${imgUrl(t.photos[0],400)}" alt="Proof photo">`:'<div class="nop">No photo</div>'}<div class="cb"><b>${esc(t.storeName||t.store)}</b><small>${esc(tsName(t.ts))} · ${esc(t.date)}</small><small>${fmt(tot(t.lines))} labels${t.photos&&t.photos.length>1?' · '+t.photos.length+' photos':''}</small></div></div>`).join('')}</div>`:`<p class="note">No ${cat} deployments yet.</p>`})()}
+  <h2 style="margin-top:32px">Trade supervisors — ${cat} labels on hand and stores done${RT()}</h2>
   <p class="note">${D.survey?`Survey need = labels their stores need based on the DOE survey (as of ${esc(svAsOf())}). Still to give = survey need not yet released to the TS as real DOE labels; temporary prints do not reduce it.`:'TS and their stores come from the ALL STORE list.'} On-hand = received from warehouse − deployed.</p>
   ${tsRows.length?`<table class="stack"><thead><tr><th>TS</th><th>Warehouse</th><th class="n">Stores done</th><th class="n">Survey need</th><th class="n">Received</th><th class="n">Still to give</th><th class="n">Deployed</th><th class="n">On-hand</th></tr></thead><tbody>${tsRows.map(x=>`<tr><td><b>${esc(x.ts.name)}</b></td><td>${esc(whName(x.ts.wh))}</td><td class="n">${fmt(x.st.done)} / ${fmt(x.st.n)}</td><td class="n">${fmt(x.need)}</td><td class="n">${spl(x.rel,tot(g(`tlt|${x.ts.id}|${cat}`)))}</td><td class="n ${x.give?'neg':'pos'}">${x.give?fmt(x.give):'OK'}</td><td class="n">${fmt(x.dep)}</td><td class="n ${x.on<0?'neg':''}">${fmt(x.on)}</td></tr>`).join('')}</tbody></table>`:`<p class="note">No trade supervisors.</p>`}`;
 }
 
 function overHTML(){
-  const l=P.filter(t=>t.cat===cat&&OVER[t.id]).sort((a,b)=>(b.at||b.date||'').localeCompare(a.at||a.date||''));
+  const inR=txIn(),l=P.filter(t=>t.cat===cat&&OVER[t.id]&&inR(t)).sort((a,b)=>(b.at||b.date||'').localeCompare(a.at||a.date||''));
   const n=l.reduce((a,t)=>a+tot(OVER[t.id]),0),st=new Set(l.map(t=>t.store)).size,ts=new Set(l.map(t=>t.ts)).size;
-  return `<h2 style="margin-top:32px">${cat} deployed more than TS on-hand${l.length?` <span class="chip none">${fmt(l.length)}</span>`:''}</h2>
+  return `<h2 style="margin-top:32px">${cat} deployed more than TS on-hand${RT()}${l.length?` <span class="chip none">${fmt(l.length)}</span>`:''}</h2>
   <p class="note">Deployments where the TS installed more labels than they had on hand at that time (received from warehouse − already deployed). The form accepts them; check where the extra labels came from.</p>
   ${l.length?`<div class="kpis"><div><b>${fmt(st)}</b><span>Stores</span></div><div><b>${fmt(ts)}</b><span>TS</span></div><div><b>${fmt(n)}</b><span>Labels over on-hand</span></div></div>
   <div class="scroll"><table class="stack" id="ovT"><thead><tr><th>Date</th><th>Store</th><th>TS</th><th>Models over on-hand</th><th class="n">Deployed</th><th class="n">Over</th></tr></thead><tbody>${l.map(t=>`<tr data-sc="${esc(t.store)}" style="cursor:pointer"><td>${esc(t.date||'')}</td><td><b>${esc(t.storeName||t.store)}</b><br><small style="color:var(--mut)">${esc(t.store)}</small></td><td>${esc(tsName(t.ts))}<br><small style="color:var(--mut)">${esc(whName(t.wh))}</small></td><td>${Object.entries(OVER[t.id]).map(([m,q])=>`<code>${esc(m)}</code> +${fmt(q)}`).join('<br>')}</td><td class="n">${fmt(tot(t.lines))}</td><td class="n neg">+${fmt(tot(OVER[t.id]))}</td></tr>`).join('')}</tbody></table></div>`:`<p class="note pos">None — every ${cat} deployment was within the TS on-hand.</p>`}`;
@@ -331,7 +346,7 @@ const DLR_SAME={'DESMARK CORP':'DESMARK','DU EK SAM, INC.':'DU EK SAM','DUEKSAM'
 const DLR_AREA=new Set(['','N/A','CDO OTHERS','CEBU OTHERS','DAVAO OTHERS','GMA 4 OTHERS','DAGUPAN','SOUTH LUZON']);
 const DLR_NAME=[[/^ABENSON/,'ABENSON'],[/^ADDESSA/,'ADDESSA'],[/^ALSONS/,'ALSONS TRADING'],[/^AVID/,'AVID SALES'],[/^BHF/,'BHF'],[/^CONPINCO/,'CONPINCO TRADING'],[/^CSI/,'CSI APPLIANCE'],[/^DES APPL/,'DES APPLIANCE'],[/^DESMARK/,'DESMARK'],[/^DU ?EK ?SAM/,'DU EK SAM'],[/^FIESTA/,'FIESTA APPLIANCE'],[/^IMPERIAL/,'VIC IMPERIAL'],[/^K[- ]?SERVI[CK]O/,'K SERVICO'],[/^LCC/,'LCC'],[/^MAGIC/,'MAGIC APPLIANCE'],[/^PRICEWISE/,'PRICEWISE'],[/^QUALITY/,'QUALITY APPLIANCE PLAZA'],[/^RAINBOW/,'RAINBOW APPLIANCE'],[/^ROBINSON/,'ROBINSONS APPLIANCES'],[/^SM /,'SM / STAR APPLIANCE'],[/^SOLIDMARK/,'SOLIDMARK'],[/^TARLAC MAC/,'TARLAC MAC'],[/^VERTEXT/,'VERTEXT'],[/^VPR/,'VPR MARKETING'],[/^WILKRIS/,'WILKRIS'],[/^WILLY/,'WILLY & SONS']];
 function dealerOf(s){const d=(s[2]||'').trim();if(!DLR_AREA.has(d))return DLR_SAME[d]||d;const n=s[1].trim().toUpperCase(),r=DLR_NAME.find(([x])=>x.test(n));return r?r[1]:'OTHER DEALERS'}
-let acR=ls.get('acr','');const acOpen=new Set();
+const acOpen=new Set();
 // target completion date of all SM stores (year-month-day); change it here
 const SM_DUE='2027-01-04';
 function smDue(l){
@@ -340,7 +355,7 @@ function smDue(l){
   const chip=!left?'<span class="chip dep">All complete</span>':d>0?`<span class="chip ${d<=3?'none':'rel'}">${dy} left</span>`:d===0?'<span class="chip none">Due today</span>':`<span class="chip none">Overdue by ${dy}</span>`;
   return `<p style="margin:10px 0 0">Target completion: <b>${fmtD(SM_DUE)}</b> ${chip}</p>`}
 function smBars(l){return smDue(l)+`<div class="smg">${CATS().map(c=>{const p=smProg(c,l);return `<div class="${c===cat?'on':''}"><b>${p.n?rateTxt(p.done,p.n):'–'}</b><span>${c} · ${fmt(p.done)} / ${fmt(p.n)} stores</span><div class="bar"><em style="width:${rate(p.done,p.n)}%"></em></div></div>`}).join('')}</div>`}
-function smShort(){return `<div class="smb"><h2><span class="chip sm" style="vertical-align:middle">★ SM</span> Top priority: SM stores</h2><p class="note" style="margin:0">SM stores with a label deployed ÷ all SM stores.</p>${smBars(D.stores)}<a class="btn" href="#achievement" style="text-decoration:none;display:inline-block">See SM stores</a></div>`}
+function smShort(){return `<div class="smb"><h2><span class="chip sm" style="vertical-align:middle">★ SM</span> Top priority: SM stores${RT()}</h2><p class="note" style="margin:0">SM stores with a label deployed ÷ all SM stores.</p>${smBars(stIn())}<a class="btn" href="#achievement" style="text-decoration:none;display:inline-block">See SM stores</a></div>`}
 let smOpen=ls.get('smo','1')==='1',smOpen2=false;
 function smFull(l){
   const a=smList(cat,l),on={},rows=a.filter(s=>!smDone(s)).map(s=>{const o=s[6]?on[s[6]]||(on[s[6]]=tsOn(s[6])):{},c=storeCov(s);return {s,need:c.need,ready:Object.keys(c.miss).some(m=>(o[m]||0)>0)}})
@@ -353,12 +368,12 @@ function smFull(l){
   ${rows.length?`<details class="co" id="smNo"${smOpen?' open':''}><summary><b>Not yet: ${fmt(rows.length)} SM store${rows.length===1?'':'s'}</b></summary><table class="stack"><thead><tr><th>Store</th><th>TS / Area</th><th class="n">Labels needed</th><th>Status</th></tr></thead><tbody>${rows.map(x=>`<tr data-sc="${esc(x.s[0])}" style="cursor:pointer"><td>${nm(x.s)}</td><td>${ts(x.s)}</td><td class="n">${x.need?fmt(x.need):'–'}</td><td>${x.ready?'<span class="chip rel">TS has labels, deploy now</span>':x.need?'<span class="chip none">Waiting for labels</span>':`<span class="chip">${why(x.s)}</span>`}</td></tr>`).join('')}</tbody></table></details>`:''}
   ${dn.length?`<details class="co" id="smYes"${smOpen2?' open':''}><summary><b>Complete: ${fmt(dn.length)} SM store${dn.length===1?'':'s'}</b></summary><table class="stack"><thead><tr><th>Store</th><th>TS / Area</th><th class="n">Labels deployed</th><th>Date deployed</th><th>Status</th></tr></thead><tbody>${dn.map(s=>`<tr data-sc="${esc(s[0])}" style="cursor:pointer"><td>${nm(s)}</td><td>${ts(s)}</td><td class="n">${fmt(tot(g(`sd|${s[0]}|${cat}`)))}</td><td style="white-space:nowrap">${fmtD(lastDep(s))}</td><td><span class="chip dep">Complete</span></td></tr>`).join('')}</tbody></table></details>`:''}`:`<p class="note">No SM stores here.</p>`}</div>`}
 function achHTML(){ // short version on the Overview
-  const all=covOf(D.stores),co=callOuts(),n=co.reduce((a,c)=>a+c.stores.length,0);
-  return `${smShort()}<h2>${cat} deployment achievement</h2><div class="kpis"><div><b>${rateTxt(all.got,all.need)}</b><span>Deployment rate (${fmt(all.act)} of ${fmt(all.need)} labels)</span></div><div><b>${fmt(all.full)} / ${fmt(all.n)}</b><span>Stores complete</span></div><div><b class="${n?'neg':'pos'}">${fmt(n)}</b><span>Stores to call out (TS has the labels)</span></div></div>
+  const all=covOf(stIn()),co=callOuts().filter(c=>!acR||tsReg(c.ts)===acR),n=co.reduce((a,c)=>a+c.stores.length,0);
+  return `${smShort()}<h2>${cat} deployment achievement${RT()}</h2><div class="kpis"><div><b>${rateTxt(all.got,all.need)}</b><span>Deployment rate (${fmt(all.act)} of ${fmt(all.need)} labels)</span></div><div><b>${fmt(all.full)} / ${fmt(all.n)}</b><span>Stores complete</span></div><div><b class="${n?'neg':'pos'}">${fmt(n)}</b><span>Stores to call out (TS has the labels)</span></div></div>
   <p style="margin:0 0 32px"><a class="btn" href="#achievement" style="text-decoration:none;display:inline-block">See ranking and call-out list</a></p>`;
 }
 function vAch(){
-  const tr=Object.fromEntries(TSL.map(t=>[t.id,tsReg(t)])),regs=regions();if(acR&&!regs.includes(acR))acR='';
+  const tr=Object.fromEntries(TSL.map(t=>[t.id,tsReg(t)])),regs=regions();
   const byR={};for(const s of D.stores){const r=storeReg(s,tr);(byR[r]||(byR[r]=[])).push(s)}
   const all=covOf(acR?byR[acR]||[]:D.stores);
   const coAll=callOuts(),co=coAll.filter(c=>!acR||tsReg(c.ts)===acR),nS=co.reduce((a,c)=>a+c.stores.length,0),nL=co.reduce((a,c)=>a+c.ready,0);
@@ -371,9 +386,8 @@ function vAch(){
   const rr=rk(regs.map(r=>({name:r,...covOf(byR[r]||[]),out:coAll.filter(c=>tsReg(c.ts)===r).reduce((a,c)=>a+c.stores.length,0)})).filter(x=>x.need));
   const tt=rk(TSL.filter(t=>!acR||tsReg(t)===acR).map(t=>({name:t.name,t,...covOf(STS[t.id]||[]),rel:tot(g(`tl|${t.id}|${cat}`))})).filter(x=>x.need));
   const champs=tt.filter(x=>x.got>=x.need).length;
-  $('#v-achievement').innerHTML=`<div class="row"><div style="flex:0 1 280px"><label for="acReg">Region</label><select id="acReg"><option value="">All regions</option>${regs.map(r=>`<option value="${esc(r)}"${r===acR?' selected':''}>${esc(r)}</option>`).join('')}</select></div></div>
-  ${smFull(acR?byR[acR]||[]:D.stores)}
-  <h2>${cat} deployment achievement</h2><p class="note">Deployment rate = labels deployed ÷ labels the stores need in the ${SVN()}. Extra labels above a store's need do not raise the rate. A complete SM store counts at 100% of its need, so the rate can be higher than deployed ÷ need.</p>
+  $('#v-achievement').innerHTML=`${smFull(acR?byR[acR]||[]:D.stores)}
+  <h2>${cat} deployment achievement${RT()}</h2><p class="note">Deployment rate = labels deployed ÷ labels the stores need in the ${SVN()}. Extra labels above a store's need do not raise the rate. A complete SM store counts at 100% of its need, so the rate can be higher than deployed ÷ need.</p>
   <div class="kpis"><div><b>${rateTxt(all.got,all.need)}</b><span>Deployment rate (${fmt(all.act)} of ${fmt(all.need)})</span></div><div><b>${fmt(all.full)} / ${fmt(all.n)}</b><span>Stores complete</span></div><div><b>${fmt(champs)} / ${fmt(tt.length)}</b><span>TS at 100%</span></div><div><b class="${nS?'neg':'pos'}">${fmt(nS)}</b><span>Stores to call out</span></div></div>
   <h2 style="margin-top:32px">Call-out: TS has the labels, store not yet compliant</h2>
   <p class="note">These stores still miss a model that their TS has on hand now. Stores whose TS has no matching label are not listed. TS with SM stores come first, then longest waiting.</p>
@@ -391,7 +405,6 @@ function vAch(){
   if($('#smNo'))$('#smNo').ontoggle=e=>{smOpen=e.target.open;ls.set('smo',smOpen?'1':'0')};
   if($('#smYes'))$('#smYes').ontoggle=e=>{smOpen2=e.target.open};
   $('#smBox').onclick=e=>{const r=e.target.closest('[data-sc]');if(r)storeDlg(r.dataset.sc)};
-  $('#acReg').onchange=e=>{acR=e.target.value;ls.set('acr',acR);render()};
   if(co.length){$('#acAll').onclick=()=>copyTxt(co.map(callMsg).join('\n\n--------------------\n\n'),`Copied call-outs for ${co.length} TS`);
     for(const d of document.querySelectorAll('#acL details'))d.ontoggle=()=>d.open?acOpen.add(d.dataset.ts):acOpen.delete(d.dataset.ts);
     $('#acL').onclick=e=>{const b=e.target.closest('[data-cp]');if(b){const c=co.find(x=>x.ts.id===b.dataset.cp);return copyTxt(callMsg(c),'Message copied. Paste it to '+c.ts.name)}const r=e.target.closest('[data-sc]');if(r)storeDlg(r.dataset.sc)}}
@@ -415,12 +428,12 @@ async function save(col,data){
 /* ---------- warehouse ---------- */
 let curWh=ls.get('wh',''),whBuilt='';
 function vWarehouse(){
-  if(!WH[curWh])curWh=D.wh[0].id;
-  const key=curWh+'|'+cat;
+  if(!whIn().some(x=>x.id===curWh))curWh=(whIn().find(x=>x.id===ls.get('wh',''))||whIn()[0]).id;
+  const key=curWh+'|'+cat+'|'+acR;
   if(whBuilt!==key){whBuilt=key;
     const w=WH[curWh];
-    $('#v-warehouse').innerHTML=`<div class="row"><div style="flex:1 1 260px"><label for="whSel">Warehouse</label><select id="whSel">${D.wh.map(x=>`<option value="${esc(x.id)}"${x.id===curWh?' selected':''}>${esc(x.area)} — ${esc(x.group)}</option>`).join('')}</select></div><div class="adm" style="flex:1 1 200px"><label for="whBy">Encoded by (your name)</label><input id="whBy" maxlength="80" value="${esc(ls.get('by',''))}"></div></div>
-    <p class="note">${esc(w.addr)}</p>
+    $('#v-warehouse').innerHTML=`<div class="row"><div style="flex:1 1 260px"><label for="whSel">Warehouse</label><select id="whSel">${whIn().map(x=>`<option value="${esc(x.id)}"${x.id===curWh?' selected':''}>${esc(x.area)} — ${esc(x.group)}</option>`).join('')}</select></div><div class="adm" style="flex:1 1 200px"><label for="whBy">Encoded by (your name)</label><input id="whBy" maxlength="80" value="${esc(ls.get('by',''))}"></div></div>
+    <p class="note">${esc(w.addr)}${gma()?`.${gmaNote()} The TS list shows ${esc(acR)} only.`:''}</p>
     <div class="kpis" id="whK"></div>
     <div class="grid2"><div><h3>${cat} labels per model</h3><div class="scroll"><table><thead><tr><th>Model</th><th class="n">Expected</th><th class="n">Received</th><th class="n">Temporary print</th><th class="n">Short / over</th><th class="n">Transferred</th><th class="n">Released</th><th class="n">On-hand</th></tr></thead><tbody id="whT"></tbody></table></div>
       <h3 style="margin-top:26px">Trade supervisors under this warehouse</h3><div id="whTS"></div>
@@ -491,10 +504,10 @@ function vWarehouse(){
   const na=noAl(),yt=g(`wt|${curWh}|${cat}`),lt=g(`wlt|${curWh}|${cat}`),xi=g(`wi|${curWh}|${cat}`),xo=g(`wo|${curWh}|${cat}`);
   $('#whX').innerHTML=X.filter(x=>x.cat===cat&&(x.wh===curWh||x.store===curWh)).sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,15).map(entHTML).join('')||`<p class="note">No ${cat} transfers for this warehouse.</p>`;
   $('#whT').innerHTML=D.models[cat].map(m=>{const ex=e[m]||0,rc=r[m]||0,rl=l[m]||0,d=rc-ex,tr=(xi[m]||0)-(xo[m]||0);const ty=yt[m]||0;if(!ex&&!rc&&!ty&&!rl&&!xi[m]&&!xo[m])return '';return `<tr><td><code>${esc(m)}</code></td><td class="n">${fmt(ex)}</td><td class="n">${fmt(rc)}</td><td class="n">${fmt(ty)}</td><td class="n ${na?'':d<0?'neg':d>0?'':'pos'}">${na?'–':d===0?'OK':(d>0?'+':'')+fmt(d)}</td><td class="n">${sgn(tr)}</td><td class="n">${spl(rl,lt[m]||0)}</td><td class="n">${spl(rc+ty-rl,ty-(lt[m]||0))}</td></tr>`}).join('')||`<tr><td colspan="8" class="note">No ${cat} labels received yet.</td></tr>`;
-  const tss=TSL.filter(x=>x.wh===curWh);
+  const tsw=TSL.filter(x=>x.wh===curWh),tss=gma()?tsw.filter(x=>tsReg(x)===acR):tsw;
   $('#whTS').innerHTML=tss.length?`<table class="stack"><thead><tr><th>TS</th><th class="n">Stores done</th><th class="n">${D.survey?'Survey need':'Need'}</th><th class="n">Received</th><th class="n">Still to give</th><th class="n">Deployed</th><th class="n">On-hand</th></tr></thead><tbody>${tss.map(x=>{const a=tot(g(`tl|${x.id}|${cat}`)),b=tot(g(`td|${x.id}|${cat}`)),s=tsStores(x.id),gv=toGive(x.id);return `<tr><td>${esc(x.name)}</td><td class="n">${fmt(s.done)} / ${fmt(s.n)}</td><td class="n">${fmt(tot(tsNeed(x.id)))}</td><td class="n">${spl(a,tot(g(`tlt|${x.id}|${cat}`)))}</td><td class="n ${gv?'neg':'pos'}">${gv?fmt(gv):'OK'}</td><td class="n">${fmt(b)}</td><td class="n">${fmt(a-b)}</td></tr>`}).join('')}</tbody></table>`:'<p class="note">No TS under this warehouse.</p>';
   const sel=$('#relTs'),cur=sel.value;sel.innerHTML=`<option value="">Select TS…</option>`+tss.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');sel.value=tss.some(x=>x.id===cur)?cur:'';
-  const wn={};if(na)for(const x of tss)for(const [m,q] of Object.entries(tsNeed(x.id)))wn[m]=(wn[m]||0)+q;
+  const wn={};if(na)for(const x of tsw)for(const [m,q] of Object.entries(tsNeed(x.id)))wn[m]=(wn[m]||0)+q;
   setHints('rcvL',m=>{const d=(e[m]||0)-(r[m]||0);if(na)return wn[m]?`${SVN()} ${fmt(wn[m])}, got ${fmt(r[m]||0)}`:'';return e[m]?(d>0?`due ${fmt(d)}`:'complete'):''});
   {const o=whOn(),sh=whShort(curWh,'t');setHints('tmpL',m=>`on-hand ${fmt(o[m]||0)}`+(sh[m]?` · short ${fmt(sh[m])}`:''))}
   paintRel();paintTrf();
@@ -530,7 +543,7 @@ let curTs=ls.get('ts',''),tsBuilt='',pickStore='',pendingFiles=[];
 function tsOn(id){const a=g(`tl|${id}|${cat}`),b=g(`td|${id}|${cat}`),o={};for(const m of D.models[cat])o[m]=(a[m]||0)-(b[m]||0);return o}
 function vTs(){
   if(!TSL.length){tsBuilt='';$('#v-ts').innerHTML=`<h2>Trade supervisor</h2><p class="note">${loaded.ts?'No trade supervisors yet. Add them in the Warehouse tab (“Add a trade supervisor”), then release labels to them.':'Loading…'}</p>`;return}
-  if(!TSL.some(t=>t.id===curTs))curTs=TSL[0].id;
+  {const l=tsIn();if(l.length&&!l.some(t=>t.id===curTs))curTs=l[0].id}
   const key=curTs+'|'+cat+'|'+pickStore;
   if(tsBuilt!==key){tsBuilt=key;
     const ts=TSL.find(t=>t.id===curTs),s=pickStore?storeOf(pickStore):null;
@@ -566,7 +579,7 @@ function vTs(){
         if(await submitDep(ts,s,readLines('depL'),pendingFiles,$('#depD').value,$('#depN').value.trim(),$('#depS'),$('#depB'))){toast(`Saved: labels deployed at ${s.name}`);pickStore='';pendingFiles=[];render()}};
     }
   }
-  const tsel=$('#tsSel');if(document.activeElement!==tsel){tsel.innerHTML=D.wh.map(w=>{const l=TSL.filter(t=>t.wh===w.id);return l.length?`<optgroup label="${esc(w.area)}">${l.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</optgroup>`:''}).join('');tsel.value=curTs}
+  const tsel=$('#tsSel');if(document.activeElement!==tsel){tsel.innerHTML=D.wh.map(w=>{const l=tsIn().filter(t=>t.wh===w.id);return l.length?`<optgroup label="${esc(w.area)}">${l.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</optgroup>`:''}).join('');tsel.value=curTs}
   const a=g(`tl|${curTs}|${cat}`),b=g(`td|${curTs}|${cat}`),on=tsOn(curTs);
   const mine=P.filter(t=>t.ts===curTs&&t.cat===cat);
   const need=tsNeed(curTs);
@@ -689,11 +702,13 @@ function storeStat(s){const al=s[5][cat]||{},dn=g(`sd|${s[0]}|${cat}`),ms=Object
   if(any&&isSM(s))return {ms:ms.length,got,dep:tot(dn),st:'done',sm:1};
   return {ms:ms.length,got,dep:tot(dn),st:!any?'none':got>=ms.length&&ms.length?'done':'part'}}
 function vStores(){
-  if(stBuilt!==cat){stBuilt=cat;
-    $('#v-stores').innerHTML=`<h2>Stores — ${cat} label coverage</h2><p class="note">A store is complete when every model in its ${cat} ${SVN()} has a deployed label. Date deployed = latest ${cat} deployment in that store. <b>SM stores are the top priority</b>: they are listed first and count as complete once any ${cat} label is deployed.${D.survey?` Store targets come from the DOE survey (as of ${esc(svAsOf())}); stores with a pending survey are not counted yet.`:''}</p>
+  if(stBuilt!==cat+'|'+acR){stBuilt=cat+'|'+acR;
+    const S0=stIn(),wl=D.wh.filter(w=>S0.some(s=>s[4]===w.id)),tl=BASE_TS.filter(t=>!acR||tsReg(t)===acR);
+    if(stW&&stW!=='-'&&!wl.some(w=>w.id===stW))stW='';if(stT&&!tl.some(t=>t.id===stT))stT='';
+    $('#v-stores').innerHTML=`<h2>Stores — ${cat} label coverage${RT()}</h2><p class="note">A store is complete when every model in its ${cat} ${SVN()} has a deployed label. Date deployed = latest ${cat} deployment in that store. <b>SM stores are the top priority</b>: they are listed first and count as complete once any ${cat} label is deployed.${D.survey?` Store targets come from the DOE survey (as of ${esc(svAsOf())}); stores with a pending survey are not counted yet.`:''}</p>
     <div class="row"><div style="flex:2 1 220px"><label for="sQ">Search</label><input id="sQ" value="${esc(stQ)}" placeholder="Store, code or dealer"></div>
-    <div style="flex:1 1 160px"><label for="sW">Warehouse</label><select id="sW"><option value="">All</option>${D.wh.map(w=>`<option value="${esc(w.id)}">${esc(w.area)}</option>`).join('')}<option value="-">No area</option></select></div>
-    <div style="flex:1 1 180px"><label for="sTs">TS</label><select id="sTs"><option value="">All TS</option>${BASE_TS.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></div>
+    <div style="flex:1 1 160px"><label for="sW">Warehouse</label><select id="sW"><option value="">All</option>${wl.map(w=>`<option value="${esc(w.id)}">${esc(w.area)}</option>`).join('')}<option value="-">No area</option></select></div>
+    <div style="flex:1 1 180px"><label for="sTs">TS</label><select id="sTs"><option value="">All TS</option>${tl.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></div>
     <div style="flex:1 1 140px"><label for="sS">Status</label><select id="sS"><option value="all">All</option><option value="none">Not yet</option><option value="part">Partial</option><option value="done">Complete</option>${D.survey?'<option value="pend">Survey pending</option>':''}</select></div><label style="flex:0 0 auto;padding-bottom:12px"><input type="checkbox" id="sSM" style="width:auto;min-height:0"> SM only</label></div>
     <div class="kpis" id="sK"></div><table class="stack"><thead><tr><th>Store</th><th>Area / TS</th><th class="n">Models</th><th class="n">Labels deployed</th><th>Date deployed</th><th>Status</th></tr></thead><tbody id="sT"></tbody></table><div id="sMore"></div>`;
     $('#sSM').checked=stSM;$('#sSM').onchange=e=>{stSM=e.target.checked;stN=100;paintStores()};
@@ -705,9 +720,9 @@ function vStores(){
 }
 function paintStores(){
   const q=stQ.trim().toLowerCase();
-  const pend=D.stores.filter(s=>svSt(s[8])==='P'&&(!stSM||isSM(s)));
-  const all=stS==='pend'?pend.map(s=>[s,{...storeStat(s),st:'pend'}]):D.stores.filter(s=>s[5][cat]||isSM(s)).map(s=>[s,storeStat(s)]);
-  const k={none:0,part:0,done:0};for(const s of D.stores)if(stSM?isSM(s):s[5][cat])k[storeStat(s).st]++;
+  const S=stIn(),pend=S.filter(s=>svSt(s[8])==='P'&&(!stSM||isSM(s)));
+  const all=stS==='pend'?pend.map(s=>[s,{...storeStat(s),st:'pend'}]):S.filter(s=>s[5][cat]||isSM(s)).map(s=>[s,storeStat(s)]);
+  const k={none:0,part:0,done:0};for(const s of S)if(stSM?isSM(s):s[5][cat])k[storeStat(s).st]++;
   $('#sK').innerHTML=[[k.none+k.part+k.done,stSM?'SM stores':'Stores with '+SVN()],[k.done,'Complete'],[k.part,'Partial'],[k.none,'Not yet'],...(D.survey?[[pend.length,'Survey pending']]:[])].map(([v,l])=>`<div><b>${fmt(v)}</b><span>${l}</span></div>`).join('');
   const f=all.filter(([s,x])=>(!stSM||isSM(s))&&(!stW||(stW==='-'?!s[4]:s[4]===stW))&&(stS==='all'||stS==='pend'||x.st===stS)&&(!stT||s[6]===stT)&&(!q||s[1].toLowerCase().includes(q)||s[0].toLowerCase().includes(q)||s[2].toLowerCase().includes(q)||(s[6]&&tsName(s[6]).toLowerCase().includes(q)))).sort((a,b)=>isSM(b[0])-isSM(a[0]));
   const lab={none:'<span class="chip none">Not yet</span>',part:'<span class="chip rel">Partial</span>',done:'<span class="chip dep">Complete</span>',pend:'<span class="chip none">Survey pending</span>'};
@@ -752,24 +767,24 @@ $('#adm').onclick=()=>{
 };
 function allTx(){return [...R,...L,...P,...X].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.at||'').localeCompare(a.at||''))}
 function vLogs(){
-  if(!lgBuilt){lgBuilt=true;
-    $('#v-logs').innerHTML=`<h2>All transactions</h2><div class="row"><div style="flex:1 1 160px"><label for="lT">Type</label><select id="lT"><option value="all">All types</option><option value="rcv">Received at WH</option><option value="tmp">Temporary print (printed, released, transferred)</option><option value="trf">Warehouse transfer</option><option value="rel">Released to TS</option><option value="dep">Deployed to store</option></select></div>
+  if(lgBuilt!=='#'+acR){lgBuilt='#'+acR;
+    $('#v-logs').innerHTML=`<h2>All transactions${RT()}</h2><div class="row"><div style="flex:1 1 160px"><label for="lT">Type</label><select id="lT"><option value="all">All types</option><option value="rcv">Received at WH</option><option value="tmp">Temporary print (printed, released, transferred)</option><option value="trf">Warehouse transfer</option><option value="rel">Released to TS</option><option value="dep">Deployed to store</option></select></div>
     <div style="flex:2 1 220px"><label for="lQ">Search</label><input id="lQ" placeholder="Store, TS, model, warehouse"></div><button class="btn alt" id="lCsv">Copy as CSV</button></div><div class="log" id="lL"></div><div id="lMore"></div>`;
-    $('#lT').value=lgT;$('#lT').onchange=e=>{lgT=e.target.value;ls.set('lgt',lgT);lgN=100;paintLogs()};$('#lQ').oninput=e=>{lgQ=e.target.value;lgN=100;paintLogs()};
+    $('#lQ').value=lgQ;$('#lT').value=lgT;$('#lT').onchange=e=>{lgT=e.target.value;ls.set('lgt',lgT);lgN=100;paintLogs()};$('#lQ').oninput=e=>{lgQ=e.target.value;lgN=100;paintLogs()};
     $('#lCsv').onclick=async()=>{const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const rows=[['Type','Category','Date','Warehouse','TS','Store code','Store','Model','Qty','Reference','Remarks','Photos'].join(',')];
       for(const t of logRows())for(const [m,n] of Object.entries(t.lines||{}))rows.push([typeName(t),t.cat,t.date,whName(t.wh),t.ts?tsName(t.ts):'',t.store||'',t._k==='trf'?'To: '+whName(t.store):t.storeName||'',m,n,t.ref||'',t.note||'',(t.photos||[]).length].map(q).join(','));
       try{await navigator.clipboard.writeText(rows.join('\n'));toast(`Copied ${rows.length-1} lines — paste into Excel`)}catch{toast('Copy was blocked by the browser.')}};
   }
   paintLogs();
 }
-function logRows(){const q=lgQ.trim().toLowerCase();return allTx().filter(t=>t.cat===cat&&(lgT==='all'||t._k===lgT||(lgT==='tmp'&&isTmp(t)))&&(!q||[whName(t.wh),t._k==='trf'?whName(t.store):'',t.ts?tsName(t.ts):'',t.storeName,t.store,t.ref,t.note,...Object.keys(t.lines||{})].join(' ').toLowerCase().includes(q)))}
+function logRows(){const q=lgQ.trim().toLowerCase(),inR=txIn();return allTx().filter(t=>t.cat===cat&&inR(t)&&(lgT==='all'||t._k===lgT||(lgT==='tmp'&&isTmp(t)))&&(!q||[whName(t.wh),t._k==='trf'?whName(t.store):'',t.ts?tsName(t.ts):'',t.storeName,t.store,t.ref,t.note,...Object.keys(t.lines||{})].join(' ').toLowerCase().includes(q)))}
 function paintLogs(){const f=logRows();$('#lL').innerHTML=f.slice(0,lgN).map(entHTML).join('')||`<p class="note">No ${cat} transactions yet.</p>`;
   $('#lMore').innerHTML=f.length>lgN?`<button class="btn alt" id="lMoreB" style="margin-top:12px">Show more (${fmt(f.length-lgN)} left)</button>`:'';if(f.length>lgN)$('#lMoreB').onclick=()=>{lgN+=200;paintLogs()}}
 
 /* ---------- routing & render ---------- */
 const VIEWS={overview:vOverview,achievement:vAch,warehouse:vWarehouse,ts:vTs,stores:vStores,logs:vLogs,form:vForm};
-function route(){const h=location.hash.slice(1);view=VIEWS[h]?h:'overview';document.body.classList.toggle('fm',view==='form');for(const k in VIEWS)$('#v-'+k).classList.toggle('hide',k!==view);for(const a of document.querySelectorAll('#nav a')){if(a.getAttribute('href')==='#'+view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}render()}
-function render(){if(!D)return;paintPipe();VIEWS[view]()}
+function route(){const h=location.hash.slice(1);view=VIEWS[h]?h:'overview';if(view==='form')curTs=ls.get('ts','')||curTs;document.body.classList.toggle('fm',view==='form');for(const k in VIEWS)$('#v-'+k).classList.toggle('hide',k!==view);for(const a of document.querySelectorAll('#nav a')){if(a.getAttribute('href')==='#'+view)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}render()}
+function render(){if(!D)return;paintReg();paintPipe();VIEWS[view]()}
 function setCat(c){cat=c;ls.set('cat',c);for(const b of document.querySelectorAll('#cats [data-cat]')){b.setAttribute('aria-pressed',b.dataset.cat===c);b.classList.toggle('hide',!D||!D.models[b.dataset.cat])}pickStore='';render()}
 $('#cats').onclick=e=>{const b=e.target.closest('[data-cat]');if(b&&D)setCat(b.dataset.cat)};
 window.addEventListener('hashchange',route);
